@@ -33,6 +33,8 @@ class RemoteAccess {
   Future<void> refreshHomes() async {}
 
   Future<void> reviveListeners() async {}
+
+  Future<void> cameBack() async {}
 }
 
 class RemoteAccessException implements Exception {

@@ -28,6 +28,11 @@ class RemoteAccess {
   static const _pairedName = 'lambent_remote_paired';
   static const _firstPort = 47810;
   static const _statusEvery = Duration(seconds: 3);
+
+  /// While a tunnel can't reach its PC or runs over a relay, Bonjour looks again after this long, doubling up to [_lastLookupWait]. At home
+  /// that is a PC that moved to a new address (2026-12-11, the Shield after the PC went from Wi-Fi to Ethernet); away it finds nothing.
+  static const _firstLookupWait = Duration(seconds: 30);
+  static const _lastLookupWait = Duration(minutes: 10);
   static const _storage = FlutterSecureStorage(
     mOptions: lambentMacKeychain,
   );
@@ -91,17 +96,42 @@ class RemoteAccess {
   /// PCs again when the network changes.
   void _watch() {
     _statusTimer ??= Timer.periodic(_statusEvery, (_) => _pollStatus());
-    _connectivity ??= Connectivity().onConnectivityChanged.listen((_) => refreshHomes());
+    _connectivity ??= Connectivity().onConnectivityChanged.listen((_) => _lookAgainNow());
   }
 
+  /// Status checks in a row on which some tunnel was still connecting or on a relay.
+  int _unsettledPolls = 0;
+  DateTime? _nextLookup;
+  Duration _lookupWait = _firstLookupWait;
+
   void _pollStatus() {
+    var unsettled = false;
     for (final port in _tunnelPorts.values) {
       final status = _api.status(port);
+      if (status == 1 || status == 3) unsettled = true;
       // Connecting says nothing about the new route yet.
       if (status < 2) continue;
       final changed = _isAway(status) ? _awayPorts.add(port) : _awayPorts.remove(port);
       if (changed) onRouteChanged?.call();
     }
+    _unsettledPolls = unsettled ? _unsettledPolls + 1 : 0;
+    if (!unsettled) {
+      _lookupWait = _firstLookupWait;
+      return;
+    }
+    final now = DateTime.now();
+    if (_unsettledPolls < 2 || (_nextLookup != null && now.isBefore(_nextLookup!))) return;
+    _nextLookup = now.add(_lookupWait);
+    final doubled = _lookupWait * 2;
+    _lookupWait = doubled > _lastLookupWait ? _lastLookupWait : doubled;
+    unawaited(refreshHomes());
+  }
+
+  /// Looks for the PCs at once and starts the backoff again: the network changed, or the app came back.
+  void _lookAgainNow() {
+    _lookupWait = _firstLookupWait;
+    _nextLookup = DateTime.now().add(_firstLookupWait);
+    unawaited(refreshHomes());
   }
 
   static _Api get _api => _Api(_library!);
@@ -206,6 +236,14 @@ class RemoteAccess {
         });
       } catch (_) {}
     });
+  }
+
+  /// The app is back in the foreground: listeners the system closed come back, and the PCs are looked up again, since one may have moved
+  /// while the app sat in the background (a TV box keeps it there for days).
+  Future<void> cameBack() async {
+    if (!available || _tunnelPorts.isEmpty) return;
+    await reviveListeners();
+    _lookAgainNow();
   }
 
   /// Closing the endpoint takes a moment, so not on this isolate.

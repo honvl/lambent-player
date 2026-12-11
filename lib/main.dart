@@ -734,7 +734,8 @@ class _AutoDownloadResumeObserver with WidgetsBindingObserver {
 }
 
 /// Puts back a tunnel listener that the system closed while the app was suspended, on the way back and before the resume handlers
-/// send their requests. Losing focus alone, on a Mac or under Control Center, suspends nothing.
+/// send their requests, and looks the PCs up again in case one moved meanwhile. Losing focus alone, on a Mac or under Control Center,
+/// suspends nothing.
 class _TunnelListenerResumeObserver with WidgetsBindingObserver {
   bool _away = false;
 
@@ -746,7 +747,7 @@ class _TunnelListenerResumeObserver with WidgetsBindingObserver {
         _away = true;
       case AppLifecycleState.inactive:
       case AppLifecycleState.resumed:
-        if (_away) unawaited(RemoteAccess.instance.reviveListeners());
+        if (_away) unawaited(RemoteAccess.instance.cameBack());
         _away = false;
       case AppLifecycleState.detached:
         break;
