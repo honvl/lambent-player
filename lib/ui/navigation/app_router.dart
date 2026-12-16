@@ -343,15 +343,16 @@ final appRouter = GoRouter(
         return HomeScreen(key: ValueKey(session.activeUserId ?? ''));
       },
     ),
-    GoRoute(
-      path: Destinations.watchParty,
-      builder: (context, state) => WatchPartyLinkScreen(
-        code: state.uri.queryParameters['code'],
-        serverId: state.uri.queryParameters['serverId'],
-        address: state.uri.queryParameters['address'],
-        switched: state.uri.queryParameters['userId'] != null,
+    if (LambentBrand.socialInBuild)
+      GoRoute(
+        path: Destinations.watchParty,
+        builder: (context, state) => WatchPartyLinkScreen(
+          code: state.uri.queryParameters['code'],
+          serverId: state.uri.queryParameters['serverId'],
+          address: state.uri.queryParameters['address'],
+          switched: state.uri.queryParameters['userId'] != null,
+        ),
       ),
-    ),
     GoRoute(
       path: Destinations.search,
       builder: (context, state) => SearchScreen(

@@ -61,6 +61,7 @@ import '../../util/season_queue_context.dart';
 import '../../util/audio_track_logic.dart';
 import '../../util/subtitle_track_logic.dart';
 import '../../util/secondary_subtitle_track_selection.dart';
+import '../../util/lambent_brand.dart';
 
 final _getIt = GetIt.instance;
 
@@ -823,16 +824,18 @@ void registerPlaybackModule() {
   _getIt.registerLazySingleton<SyncPlayManager>(
     () => SyncPlayManager(_getIt<PlaybackManager>(), _getIt<UserPreferences>()),
   );
-  _getIt.registerLazySingleton<SiloWatchPartyManager>(
-    () => SiloWatchPartyManager(_getIt<PlaybackManager>()),
-  );
-  _getIt.registerLazySingleton<WatchPartyRoomsService>(
-    () => WatchPartyRoomsService(
-      _getIt<SiloWatchPartyManager>(),
-      _getIt<UserPreferences>(),
-      _getIt<SyncPlayManager>(),
-    ),
-  );
+  if (LambentBrand.socialInBuild) {
+    _getIt.registerLazySingleton<SiloWatchPartyManager>(
+      () => SiloWatchPartyManager(_getIt<PlaybackManager>()),
+    );
+    _getIt.registerLazySingleton<WatchPartyRoomsService>(
+      () => WatchPartyRoomsService(
+        _getIt<SiloWatchPartyManager>(),
+        _getIt<UserPreferences>(),
+        _getIt<SyncPlayManager>(),
+      ),
+    );
+  }
 
   _getIt.registerLazySingleton<AudiobookBookmarksService>(
     () => AudiobookBookmarksService(),

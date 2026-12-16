@@ -1204,7 +1204,8 @@ class _ConnectivityListenerState extends ConsumerState<_ConnectivityListener>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (GetIt.instance.isRegistered<WatchPartyRoomsService>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<WatchPartyRoomsService>()) {
       _partyAlertSub = GetIt.instance<WatchPartyRoomsService>().alerts.listen(
         _handlePartyAlert,
       );
@@ -1237,7 +1238,8 @@ class _ConnectivityListenerState extends ConsumerState<_ConnectivityListener>
         _handleDownloadError,
       );
     }
-    if (GetIt.instance.isRegistered<AchievementsService>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<AchievementsService>()) {
       final achievements = GetIt.instance<AchievementsService>();
       _chatMessageSub = achievements.incomingMessages.listen(
         _handleIncomingChat,

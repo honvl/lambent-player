@@ -49,6 +49,7 @@ import '../../../util/episode_playability.dart';
 import '../../../util/overview_text.dart';
 import '../../../util/platform_detection.dart';
 import '../../widgets/playback/enhancement_chip.dart';
+import '../../../util/lambent_brand.dart';
 import 'appletv_playback_prompt_controller.dart';
 import 'episode_browser.dart';
 import 'osd_buttons.dart';
@@ -254,7 +255,8 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
       _syncPlay = GetIt.instance<SyncPlayManager>();
       _syncPlay!.addListener(_onSyncPlayChanged);
     }
-    if (GetIt.instance.isRegistered<SiloWatchPartyManager>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<SiloWatchPartyManager>()) {
       final party = _party = GetIt.instance<SiloWatchPartyManager>();
       _followingParty = party.controlsPlayback;
       // Only what arrives from now on shows over the video.
@@ -1612,6 +1614,7 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
   /// The room the player follows, with every label the party UI shows, or
   /// null outside a party.
   Map<String, dynamic>? _watchPartyPayload() {
+    if (!LambentBrand.socialInBuild) return null;
     final party = _party;
     final room = party?.room;
     if (party == null || room == null || !party.controlsPlayback) return null;
@@ -1984,18 +1987,18 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
       case 'downloadSubtitle':
         final id = action['id']?.toString();
         if (id != null && id.isNotEmpty) _downloadSubtitle(id);
-      case 'partyReaction':
+      case 'partyReaction' when LambentBrand.socialInBuild:
         final kind = action['kind']?.toString();
         if (kind != null) _party?.sendReaction(kind);
         return;
-      case 'partyChat':
+      case 'partyChat' when LambentBrand.socialInBuild:
         final text = action['text']?.toString().trim() ?? '';
         if (text.isNotEmpty) _party?.sendChat(text);
         return;
-      case 'partyLeave':
+      case 'partyLeave' when LambentBrand.socialInBuild:
         _party?.leave();
         return;
-      case 'partyEnd':
+      case 'partyEnd' when LambentBrand.socialInBuild:
         unawaited(_party?.end() ?? Future<void>.value());
         return;
       case 'syncplayLeave':

@@ -4,6 +4,7 @@ import 'package:server_core/server_core.dart';
 
 import '../auth/models/server.dart';
 import '../remote/remote_access.dart';
+import 'lambent_brand.dart';
 import 'platform_detection.dart';
 
 /// Lambent Server's Jellyfin server ids start with "lamb" in hex (Lambent's
@@ -31,14 +32,19 @@ bool syncPlayOffered() {
 class ActiveServerKind extends ChangeNotifier {
   int _generation = 0;
   bool? _isLambent;
+  bool _isJellyfin = false;
 
-  bool get hasSyncPlay => _isLambent == false;
+  /// Only Jellyfin has SyncPlay itself. The others had the watch party rooms
+  /// under the same switch, which a release build leaves out.
+  bool get hasSyncPlay =>
+      _isLambent == false && (LambentBrand.socialInBuild || _isJellyfin);
 
   Future<void> refresh(MediaServerClient client) async {
     final generation = ++_generation;
     _isLambent = null;
+    _isJellyfin = client.serverType == ServerType.jellyfin;
     bool? isLambent = false;
-    if (client.serverType == ServerType.jellyfin) {
+    if (_isJellyfin) {
       try {
         final info = await client.systemApi.getPublicSystemInfo();
         isLambent = isLambentServerId(info['Id'] as String?);

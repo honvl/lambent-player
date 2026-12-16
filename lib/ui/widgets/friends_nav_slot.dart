@@ -4,6 +4,7 @@ import 'package:get_it/get_it.dart';
 import '../../data/services/achievements_service.dart';
 import '../../preference/user_preferences.dart';
 import '../screens/settings/achievements_screen.dart';
+import '../../util/lambent_brand.dart';
 import 'settings/settings_panel.dart';
 
 /// Wraps the friends button for a nav bar.
@@ -17,16 +18,21 @@ class FriendsNavSlot extends StatelessWidget {
   const FriendsNavSlot({super.key, required this.builder});
 
   static bool isOffered() =>
+      LambentBrand.socialInBuild &&
       GetIt.instance<UserPreferences>().get(UserPreferences.showFriendsButton);
 
   /// Whether the button has something to open right now.
   static bool isAvailable() =>
+      LambentBrand.socialInBuild &&
       GetIt.instance.isRegistered<AchievementsService>() &&
       GetIt.instance<AchievementsService>().socialAvailable;
 
   /// Opens the friends list in the side panel the settings use.
-  static Future<void> open(BuildContext context) =>
-      SettingsPanel.open(context, const FriendsScreen());
+  static Future<void> open(BuildContext context) async {
+    if (LambentBrand.socialInBuild) {
+      await SettingsPanel.open(context, const FriendsScreen());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

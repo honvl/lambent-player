@@ -289,7 +289,8 @@ class _NavigationCategoryScreenState extends State<_NavigationCategoryScreen> {
                     ),
                   // Only where the plugin has friends on, so nobody is offered
                   // a button that would never show.
-                  if (GetIt.instance<AchievementsService>().socialAvailable)
+                  if (LambentBrand.socialInBuild &&
+                      GetIt.instance<AchievementsService>().socialAvailable)
                     SwitchPreferenceTile(
                       preference: UserPreferences.showFriendsButton,
                       title: l10n.friendsShowButton,

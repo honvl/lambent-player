@@ -124,6 +124,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../util/error_message.dart';
 import '../../../playback/media3_player_backend.dart';
 import '../../../util/system_ui.dart';
+import '../../../util/lambent_brand.dart';
 import 'playback_takeover.dart';
 import 'episode_browser.dart';
 import 'episode_browser_panel.dart';
@@ -219,7 +220,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       : null;
   final _screensaverController = GetIt.instance<ScreensaverController>();
   final SiloWatchPartyManager? _watchParty =
-      GetIt.instance.isRegistered<SiloWatchPartyManager>()
+      LambentBrand.socialInBuild &&
+          GetIt.instance.isRegistered<SiloWatchPartyManager>()
       ? GetIt.instance<SiloWatchPartyManager>()
       : null;
   final SyncPlayManager? _syncPlayManager =
@@ -4473,7 +4475,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                             standalone: true,
                           ),
                         ),
-                      if (_followingWatchParty)
+                      if (LambentBrand.socialInBuild && _followingWatchParty)
                         WatchPartyPlayerOverlay(
                           bottomInset: _controlsVisible
                               ? _bottomOverlayHeight ?? 0
@@ -6974,7 +6976,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               size: secondaryIconSize,
               extent: secondaryExtent,
             )
-          else if (shows(OsdButton.syncPlay) &&
+          else if (LambentBrand.socialInBuild &&
+              shows(OsdButton.syncPlay) &&
               _watchParty?.controlsPlayback == true)
             OsdButton.syncPlay: WatchPartyPlayerButton(
               size: secondaryIconSize,

@@ -50,7 +50,9 @@ class _SyncPlaySettingsScreenState extends State<_SyncPlaySettingsScreen> {
     _onJellyfin =
         getIt.isRegistered<MediaServerClient>() &&
         getIt<MediaServerClient>().serverType == ServerType.jellyfin;
-    if (_onJellyfin && getIt.isRegistered<SiloWatchPartyManager>()) {
+    if (LambentBrand.socialInBuild &&
+        _onJellyfin &&
+        getIt.isRegistered<SiloWatchPartyManager>()) {
       unawaited(
         getIt<SiloWatchPartyManager>().availability().then((_) {
           if (mounted) setState(() {});
@@ -92,7 +94,7 @@ class _SyncPlaySettingsScreenState extends State<_SyncPlaySettingsScreen> {
                   subtitle: l10n.settingsSyncplayEnabledSubtitle,
                   icon: Icons.groups,
                 ),
-                if (offersWatchPartyChoice())
+                if (LambentBrand.socialInBuild && offersWatchPartyChoice())
                   EnumPreferenceTile<WatchPartyServiceChoice>(
                     preference: UserPreferences.watchPartyService,
                     title: l10n.watchPartyStartWith,
@@ -123,23 +125,25 @@ class _SyncPlaySettingsScreenState extends State<_SyncPlaySettingsScreen> {
                 ),
               ],
             ),
-            _SectionHeader(l10n.watchPartyDuringParty),
-            adaptiveListSection(
-              children: [
-                SwitchPreferenceTile(
-                  preference: UserPreferences.watchPartyChatOverlay,
-                  title: l10n.watchPartyChatOverlay,
-                  subtitle: l10n.watchPartyChatOverlaySubtitle,
-                  icon: Icons.chat_bubble_outline,
-                ),
-                SwitchPreferenceTile(
-                  preference: UserPreferences.watchPartyAlerts,
-                  title: l10n.watchPartyAlerts,
-                  subtitle: l10n.watchPartyAlertsSubtitle,
-                  icon: Icons.notifications_active_outlined,
-                ),
-              ],
-            ),
+            if (LambentBrand.socialInBuild) ...[
+              _SectionHeader(l10n.watchPartyDuringParty),
+              adaptiveListSection(
+                children: [
+                  SwitchPreferenceTile(
+                    preference: UserPreferences.watchPartyChatOverlay,
+                    title: l10n.watchPartyChatOverlay,
+                    subtitle: l10n.watchPartyChatOverlaySubtitle,
+                    icon: Icons.chat_bubble_outline,
+                  ),
+                  SwitchPreferenceTile(
+                    preference: UserPreferences.watchPartyAlerts,
+                    title: l10n.watchPartyAlerts,
+                    subtitle: l10n.watchPartyAlertsSubtitle,
+                    icon: Icons.notifications_active_outlined,
+                  ),
+                ],
+              ),
+            ],
             // Only SyncPlay groups use these, and only Jellyfin has SyncPlay.
             if (_onJellyfin) ...[
               _SectionHeader(l10n.syncPlay),

@@ -73,6 +73,7 @@ import '../models/user.dart';
 import 'server_repository.dart';
 import 'user_repository.dart';
 import '../../watch_party/silo_watch_party_manager.dart';
+import '../../util/lambent_brand.dart';
 
 enum SessionState { ready, restoring, switching }
 
@@ -257,7 +258,8 @@ class SessionRepository {
     _remoteSearch?.close();
     _pluginSyncService.resetState();
     ItemMembershipService.instance.clearCache();
-    if (GetIt.instance.isRegistered<AchievementsService>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<AchievementsService>()) {
       GetIt.instance<AchievementsService>().reset();
     }
     if (GetIt.instance.isRegistered<ServerMessagesService>()) {
@@ -463,7 +465,8 @@ class SessionRepository {
     // The settings entry and the friends button stay hidden until this
     // answers. It doesn't wait for the settings sync, which on a first
     // connection can take long enough to leave them hidden on the home screen.
-    if (GetIt.instance.isRegistered<AchievementsService>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<AchievementsService>()) {
       final achievements = GetIt.instance<AchievementsService>();
       unawaited(
         achievements.refreshAvailability(client).then((available) {
@@ -816,12 +819,14 @@ class SessionRepository {
 
     _pluginSyncService.resetState();
     ItemMembershipService.instance.clearCache();
-    if (GetIt.instance.isRegistered<SiloWatchPartyManager>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<SiloWatchPartyManager>()) {
       GetIt.instance<SiloWatchPartyManager>().onSessionChanged(
         signedOut: true,
       );
     }
-    if (GetIt.instance.isRegistered<AchievementsService>()) {
+    if (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<AchievementsService>()) {
       GetIt.instance<AchievementsService>().reset();
     }
     if (GetIt.instance.isRegistered<ServerMessagesService>()) {

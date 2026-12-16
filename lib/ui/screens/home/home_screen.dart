@@ -106,6 +106,7 @@ import '../../widgets/seerr/seerr_genre_label.dart';
 import '../../widgets/skeleton/skeleton_home_row.dart';
 import '../../widgets/skeleton/skeleton_shimmer.dart';
 import '../../../preference/seerr_preferences.dart';
+import '../../../util/lambent_brand.dart';
 
 Color get _homeBackground => AppColorScheme.background;
 
@@ -313,7 +314,8 @@ class _HomeShellState extends State<_HomeShell>
   }
 
   final WatchPartyRoomsService? _partyRooms =
-      GetIt.instance.isRegistered<WatchPartyRoomsService>()
+      LambentBrand.socialInBuild &&
+          GetIt.instance.isRegistered<WatchPartyRoomsService>()
       ? GetIt.instance<WatchPartyRoomsService>()
       : null;
 
@@ -5173,6 +5175,7 @@ class _ContentRowsState extends State<_ContentRows>
     required int rowIndex,
     required List<HomeRow> rows,
   }) {
+    if (!LambentBrand.socialInBuild) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     final metadataScale = _desktopUiScaleFactor();
     final side = _squarePosterSide(posterSize);

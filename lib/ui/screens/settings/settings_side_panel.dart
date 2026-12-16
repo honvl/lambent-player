@@ -186,7 +186,8 @@ bool get _integrationsOffered =>
     (lambentShowsSeerr && seerrOnAnySignedInServer()) ||
     (GetIt.instance.isRegistered<PluginSyncService>() &&
         GetIt.instance<PluginSyncService>().calendarAvailable) ||
-    (GetIt.instance.isRegistered<AchievementsService>() &&
+    (LambentBrand.socialInBuild &&
+        GetIt.instance.isRegistered<AchievementsService>() &&
         GetIt.instance<AchievementsService>().available);
 
 Uri _resolveThemeEditorUri() {
@@ -619,7 +620,11 @@ class _SettingsSidePanelState extends ConsumerState<SettingsSidePanel> {
       if (advanced && _integrationsOffered)
         _SettingsCategory(
           l10n.integrations,
-          seerrBrand(l10n.settingsServicesSubtitle),
+          seerrBrand(
+            LambentBrand.socialInBuild
+                ? l10n.settingsServicesSubtitle
+                : 'Seerr',
+          ),
           () => const _ServicesScreen(),
           preview: false,
         ),
@@ -735,6 +740,9 @@ class _SettingsSidePanelState extends ConsumerState<SettingsSidePanel> {
     bool searching,
   ) {
     Widget body = Stack(
+      // The hidden categories take no room, so without this a wide screen's
+      // loose height leaves the results none either.
+      fit: StackFit.expand,
       children: [
         Visibility(
           visible: !searching,

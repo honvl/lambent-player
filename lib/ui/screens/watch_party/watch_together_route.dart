@@ -15,6 +15,7 @@ import '../../../watch_party/silo_watch_party_manager.dart';
 import '../../navigation/deep_link_navigator.dart';
 import '../../navigation/destinations.dart';
 import '../syncplay/syncplay_screen.dart';
+import '../../../util/lambent_brand.dart';
 import 'silo_watch_party_screen.dart';
 
 /// The Watch Parties screen for the active server. Silo has its own Watch
@@ -24,10 +25,13 @@ import 'silo_watch_party_screen.dart';
 ///
 /// The widget type only depends on the server, so a route that rebuilds
 /// when a party starts or ends keeps its screen, and a join code is only
-/// used once.
-Widget watchTogetherScreen({String? joinCode}) => _onJellyfin
-    ? _JellyfinWatchParties(joinCode: joinCode)
-    : SiloWatchPartyScreen(joinCode: joinCode);
+/// used once. A build without the party rooms has SyncPlay alone.
+Widget watchTogetherScreen({String? joinCode}) {
+  if (!LambentBrand.socialInBuild) return const SyncPlayScreen();
+  return _onJellyfin
+      ? _JellyfinWatchParties(joinCode: joinCode)
+      : SiloWatchPartyScreen(joinCode: joinCode);
+}
 
 bool get _onJellyfin {
   final getIt = GetIt.instance;
@@ -38,6 +42,7 @@ bool get _onJellyfin {
 /// Whether the user picks what kind of party they start: Jellyfin with
 /// Moonbase rooms, once Moonbase has answered.
 bool offersWatchPartyChoice() =>
+    LambentBrand.socialInBuild &&
     _onJellyfin &&
     GetIt.instance.isRegistered<SiloWatchPartyManager>() &&
     GetIt.instance<SiloWatchPartyManager>().moonbaseAvailable;
@@ -46,6 +51,7 @@ bool offersWatchPartyChoice() =>
 /// Moonbase room.
 bool startsSyncPlay() {
   if (!_onJellyfin) return false;
+  if (!LambentBrand.socialInBuild) return true;
   if (!GetIt.instance<SiloWatchPartyManager>().moonbaseAvailable) return true;
   return GetIt.instance<UserPreferences>().get(
         UserPreferences.watchPartyService,

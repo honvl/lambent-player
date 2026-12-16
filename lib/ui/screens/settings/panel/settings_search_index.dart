@@ -139,6 +139,7 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
     (f) => f.supportsFullMoonfinPlugin,
   );
   final friendsAvailable =
+      LambentBrand.socialInBuild &&
       GetIt.instance<AchievementsService>().socialAvailable;
 
   final account = _SearchSection(
@@ -2158,24 +2159,27 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
         l10n.settingsSyncplayEnabled,
         subtitle: l10n.settingsSyncplayEnabledSubtitle,
       ),
-      if (anySignedInServerSupports((f) => f.supportsSyncPlay))
+      if (LambentBrand.socialInBuild &&
+          anySignedInServerSupports((f) => f.supportsSyncPlay))
         syncplay.leaf(
           'pref_watch_party_service',
           l10n.watchPartyStartWith,
           subtitle: l10n.watchPartyServiceNote,
           keywords: ['syncplay', 'moonbase'],
         ),
-      syncplay.leaf(
-        'pref_watch_party_chat_overlay',
-        l10n.watchPartyChatOverlay,
-        subtitle: l10n.watchPartyChatOverlaySubtitle,
-      ),
-      syncplay.leaf(
-        'pref_watch_party_alerts',
-        l10n.watchPartyAlerts,
-        subtitle: l10n.watchPartyAlertsSubtitle,
-        keywords: ['notifications', 'banner'],
-      ),
+      if (LambentBrand.socialInBuild) ...[
+        syncplay.leaf(
+          'pref_watch_party_chat_overlay',
+          l10n.watchPartyChatOverlay,
+          subtitle: l10n.watchPartyChatOverlaySubtitle,
+        ),
+        syncplay.leaf(
+          'pref_watch_party_alerts',
+          l10n.watchPartyAlerts,
+          subtitle: l10n.watchPartyAlertsSubtitle,
+          keywords: ['notifications', 'banner'],
+        ),
+      ],
     ],
 
     if (PlatformDetection.isAndroid ||

@@ -12,6 +12,7 @@ import '../../../watch_party/silo_watch_party_manager.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/signed_in_server_features.dart';
 import '../../widgets/live_tv/incomplete_recording.dart';
+import '../../../util/lambent_brand.dart';
 
 /// The details screen action buttons a user can arrange. Play is absent on
 /// purpose, it always leads the row because it renders as the primary button
@@ -135,6 +136,7 @@ enum DetailButton {
     try {
       if (GetIt.instance.isRegistered<SyncPlayManager>()) {
         final syncPlay = GetIt.instance<SyncPlayManager>();
+        if (!LambentBrand.socialInBuild) return syncPlay.syncPlayEnabled;
         // Silo and Moonbase have their own rooms, under the same switch.
         final party = GetIt.instance<SiloWatchPartyManager>();
         return syncPlay.syncPlayEnabled ||

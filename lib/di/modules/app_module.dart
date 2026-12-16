@@ -109,10 +109,12 @@ void resetUserScopedSingletons() {
   // Watched state is per user, so the next account must not inherit it.
   userDataSync.reset();
   // A Watch Party room belongs to the session that joined it.
-  if (_getIt.isRegistered<SiloWatchPartyManager>()) {
+  if (LambentBrand.socialInBuild &&
+      _getIt.isRegistered<SiloWatchPartyManager>()) {
     _getIt<SiloWatchPartyManager>().onSessionChanged();
   }
-  if (_getIt.isRegistered<WatchPartyRoomsService>()) {
+  if (LambentBrand.socialInBuild &&
+      _getIt.isRegistered<WatchPartyRoomsService>()) {
     _getIt<WatchPartyRoomsService>().reset();
   }
 
@@ -238,10 +240,12 @@ void registerAppModule() {
   _getIt.registerLazySingleton(
     () => PluginSyncService(_getIt<UserPreferences>(), _getIt()),
   );
-  _getIt.registerLazySingleton(
-    () => AchievementsService(),
-    dispose: (service) => service.dispose(),
-  );
+  if (LambentBrand.socialInBuild) {
+    _getIt.registerLazySingleton(
+      () => AchievementsService(),
+      dispose: (service) => service.dispose(),
+    );
+  }
   _getIt.registerLazySingleton(
     () => ServerPinService(deviceInfo: _getIt<DeviceInfo>()),
   );

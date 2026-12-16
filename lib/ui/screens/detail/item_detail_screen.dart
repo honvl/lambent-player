@@ -8802,6 +8802,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   /// anyone else can open a party by picking. A Jellyfin user who starts
   /// SyncPlay groups picks through SyncPlay instead.
   bool _canPickForWatchParty() {
+    if (!LambentBrand.socialInBuild) return false;
     try {
       final party = GetIt.instance<SiloWatchPartyManager>();
       final moonbase =
@@ -8817,6 +8818,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     BuildContext context,
     AggregatedItem item,
   ) async {
+    if (!LambentBrand.socialInBuild) return;
     final party = GetIt.instance<SiloWatchPartyManager>();
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);

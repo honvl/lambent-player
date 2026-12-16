@@ -18,12 +18,14 @@ class _ServicesScreenState extends State<_ServicesScreen> {
     super.initState();
     // A session switch clears the flag before it knows whether it will get far
     // enough to probe again, so ask here rather than trust what login left.
-    final achievements = GetIt.instance<AchievementsService>();
-    if (!achievements.available &&
-        GetIt.instance.isRegistered<MediaServerClient>()) {
-      unawaited(
-        achievements.refreshAvailability(GetIt.instance<MediaServerClient>()),
-      );
+    if (LambentBrand.socialInBuild) {
+      final achievements = GetIt.instance<AchievementsService>();
+      if (!achievements.available &&
+          GetIt.instance.isRegistered<MediaServerClient>()) {
+        unawaited(
+          achievements.refreshAvailability(GetIt.instance<MediaServerClient>()),
+        );
+      }
     }
   }
 
@@ -36,7 +38,9 @@ class _ServicesScreenState extends State<_ServicesScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final achievementsService = GetIt.instance<AchievementsService>();
+    final achievementsService = LambentBrand.socialInBuild
+        ? GetIt.instance<AchievementsService>()
+        : null;
     return withCleanSettingsTypography(
       context,
       Scaffold(
@@ -48,7 +52,7 @@ class _ServicesScreenState extends State<_ServicesScreen> {
           // rather than reading the flag once and never hearing the answer.
           child: ListenableBuilder(
             listenable: Listenable.merge([
-              achievementsService,
+              ?achievementsService,
               GetIt.instance<PluginSyncService>(),
             ]),
             builder: (context, _) => _buildList(l10n, achievementsService),
@@ -58,7 +62,7 @@ class _ServicesScreenState extends State<_ServicesScreen> {
     );
   }
 
-  Widget _buildList(AppLocalizations l10n, AchievementsService achievements) {
+  Widget _buildList(AppLocalizations l10n, AchievementsService? achievements) {
     final seerrLabel = GetIt.instance<SeerrPreferences>().labelOrDefault(
       l10n.seerr,
     );
@@ -93,7 +97,7 @@ class _ServicesScreenState extends State<_ServicesScreen> {
                   const _CalendarSettingsScreen(),
                 ),
               ),
-            if (achievements.available)
+            if (LambentBrand.socialInBuild && achievements?.available == true)
               _TvSettingsListTile(
                 autofocus: !seerrShown && !calendarShown,
                 leading: const Icon(

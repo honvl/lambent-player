@@ -42,6 +42,15 @@ class LambentBrand {
   /// out; debug and test builds keep them for the game code's tests.
   static const bool gamesInBuild = !bool.fromEnvironment('dart.vm.product');
 
+  /// Whether upstream's social features are compiled in: the Achievement
+  /// Badges plugin's friends, chat and image attachments, and the watch party
+  /// rooms with their chat and reactions. App Review asks for moderation of
+  /// anything users can send each other (guideline 1.2, which rejected Mac
+  /// 3.0.3), and Lambent Server has neither plugin, so a release build leaves
+  /// them out the way it does the games. SyncPlay stays: it only keeps players
+  /// in step. Debug and test builds keep them for their tests.
+  static const bool socialInBuild = !bool.fromEnvironment('dart.vm.product');
+
   /// Upstream's "Save to Downloads folder" on Android, which puts downloads in
   /// the shared Downloads folder through MediaStore. Finding them again after a
   /// reinstall takes READ_MEDIA_VIDEO and READ_MEDIA_AUDIO, which Google Play
