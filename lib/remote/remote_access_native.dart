@@ -16,9 +16,10 @@ import '../util/mac_keychain.dart';
 /// with a pairing link from elsewhere. A joined PC is one server at a loopback address, and every connection from there
 /// goes to the PC through an iroh tunnel, on the local network or not (Lambent's docs/REMOTE_ACCESS.md).
 ///
-/// The tunnel is the MIT-licensed `lambent_tunnel` library, built by clients/lambent_tunnel/build_android.sh or build_ios.sh in the
-/// Lambent repository and committed under jniLibs and ios/LambentTunnel. It isn't linked on Apple TV or the Mac yet, so there [available]
-/// is false and nothing here does anything.
+/// The tunnel is the MIT-licensed `lambent_tunnel` library, built by the clients/lambent_tunnel/build_*.sh scripts in the Lambent
+/// repository and committed under jniLibs and each Apple platform's LambentTunnel. On Apple platforms it is linked into the app and
+/// looked up by name, so the app targets need `STRIP_STYLE = "non-global"`: the default strips the names from an archive, [available]
+/// is then false, and no Lambent Server can be joined (the Apple TV and Mac store builds up to 3.0.4 and 3.0.3).
 class RemoteAccess {
   RemoteAccess._();
 
