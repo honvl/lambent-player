@@ -37,6 +37,7 @@ import 'util/scroll_sensitivity_binding.dart';
 import 'util/silo_image_hooks.dart';
 import 'util/webview_environment.dart';
 import 'di/injection.dart';
+import 'playback/apple_foreground_reload.dart';
 import 'playback/appletv_audio_now_playing_feeder.dart';
 import 'playback/native_apple_player_backend.dart';
 import 'playback/audio_capability_probe.dart';
@@ -1013,6 +1014,9 @@ void main() async {
   WidgetsBinding.instance.addObserver(_CapabilityRefreshObserver());
   WidgetsBinding.instance.addObserver(_AutoDownloadResumeObserver());
   WidgetsBinding.instance.addObserver(_TunnelListenerResumeObserver());
+  if (PlatformDetection.isIOS || PlatformDetection.isAppleTV) {
+    bindAppleForegroundReload(RemoteAccess.instance.reviveListeners);
+  }
   WidgetsBinding.instance.addPostFrameCallback((_) => _sweepImageCache(prefs));
 
   GetIt.instance<PlaybackManager>().queueService.queueChangedStream.listen((_) {

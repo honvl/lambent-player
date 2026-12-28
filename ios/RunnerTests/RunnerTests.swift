@@ -1,3 +1,6 @@
+import AVFoundation
+import AetherEngine
+import Network
 import UIKit
 import QuartzCore
 import XCTest
@@ -678,5 +681,266 @@ final class DisplayCadenceTests: XCTestCase {
         XCTAssertFalse(slows(25, 60000.0 / 1001))
         XCTAssertFalse(fits(50, 60))
         XCTAssertFalse(slows(50, 60))
+    }
+}
+
+/// Which failed reloads on the way back to the foreground are a lost
+/// connection, that the manager reconnects, and which are the stream's fault.
+final class ForegroundReloadFailureTests: XCTestCase {
+    private struct Unknown: Error {}
+
+    private func kind(_ engineKind: String?, domain: String? = nil, error: Error = Unknown()) -> String? {
+        AetherPlayerWrapper.lostConnectionKind(error, engineKind: engineKind, underlyingDomain: domain)
+    }
+
+    func testAnUnreachableServerIsALostConnection() {
+        XCTAssertEqual(kind(nil, error: URLError(.cannotConnectToHost)), "network")
+        XCTAssertEqual(kind("sourceOpenFailed", domain: NSURLErrorDomain), "network")
+        XCTAssertEqual(kind("sourceOpenFailed"), "network")
+        XCTAssertEqual(kind("sourceRateLimited"), "network")
+    }
+
+    func testARefusalIsALapsedCredential() {
+        XCTAssertEqual(kind("sourceRefused"), "source_refused")
+    }
+
+    func testAFaultInTheStreamIsNot() {
+        XCTAssertNil(kind("dolbyVisionRequiresHardware"))
+        XCTAssertNil(kind(nil))
+    }
+}
+
+/// The player coming back from a suspension that closed the server it streams
+/// from, which is what happens to Lambent's tunnel listener inside the app.
+@MainActor
+final class ForegroundReloadTests: XCTestCase {
+    private var window: UIWindow!
+    private var wrapper: AetherPlayerWrapper!
+    private var server: RangeServer!
+    private var errors: [[String: Any]] = []
+    private var previousPrepare: (@MainActor () async -> Void)?
+
+    override func setUp() async throws {
+        previousPrepare = AetherPlayerWrapper.prepareForegroundReload
+        AetherPlayerWrapper.prepareForegroundReload = nil
+        errors = []
+        server = try await RangeServer(serving: Self.makeVideo())
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        window = UIWindow(frame: view.frame)
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view.addSubview(view)
+        window.isHidden = false
+        wrapper = AetherPlayerWrapper()
+        wrapper.onPlayerError = { [weak self] in self?.errors.append($0) }
+        wrapper.attachVideoView(view)
+        try XCTUnwrap(AetherPlayerWrapper.sharedEngine()).backgroundTeardownGraceSeconds = 0
+        await wrapper.play(url: server.url)
+        try await waitUntil("playing") { self.wrapper.isPlaying && self.wrapper.currentTime > 0.3 }
+    }
+
+    override func tearDown() async throws {
+        wrapper.shutdown()
+        window.isHidden = true
+        server.stop()
+        AetherPlayerWrapper.prepareForegroundReload = previousPrepare
+    }
+
+    func testTheReloadWaitsForTheTunnel() async throws {
+        let position = try await goAway()
+        server.stop()
+        var asked = 0
+        AetherPlayerWrapper.prepareForegroundReload = { [unowned self] in
+            asked += 1
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await self.server.start()
+        }
+        comeBack()
+        // Flutter resumes what was playing while nothing is loaded yet, and
+        // the app can become active a second time.
+        try await waitUntil("asked") { asked == 1 }
+        wrapper.resume()
+        comeBack()
+
+        try await waitUntil("reloaded") { self.backend != .none && self.wrapper.state == .paused }
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(errors.isEmpty, "\(errors)")
+        // The reload pauses once it is done, over any play sent during it.
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertEqual(wrapper.state, .paused)
+        XCTAssertEqual(wrapper.currentTime, position, accuracy: 1)
+        wrapper.resume()
+        try await waitUntil("playing on") { self.wrapper.currentTime > position + 0.3 }
+    }
+
+    func testAServerThatStaysAwayIsOneLostConnection() async throws {
+        _ = try await goAway()
+        server.stop()
+        comeBack()
+        try await waitUntil("failed", seconds: 90) { !self.errors.isEmpty }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(errors.map { $0["kind"] as? String }, ["network"])
+        XCTAssertEqual(errors.first?["recoverable"] as? Bool, false)
+    }
+
+    func testAStopDuringTheWaitLeavesNothingToReload() async throws {
+        _ = try await goAway()
+        var asked = false
+        AetherPlayerWrapper.prepareForegroundReload = {
+            asked = true
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        comeBack()
+        try await waitUntil("asked") { asked }
+        wrapper.stop()
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(backend, PlaybackBackend.none)
+        XCTAssertTrue(errors.isEmpty, "\(errors)")
+    }
+
+    private var backend: PlaybackBackend? { AetherPlayerWrapper.sharedEngine()?.playbackBackend }
+
+    private func goAway() async throws -> TimeInterval {
+        wrapper.pause()
+        try await waitUntil("paused") { self.wrapper.state == .paused }
+        let position = wrapper.currentTime
+        NotificationCenter.default.post(
+            name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
+        try await waitUntil("torn down") { self.backend == PlaybackBackend.none }
+        return position
+    }
+
+    private func comeBack() {
+        NotificationCenter.default.post(
+            name: UIApplication.didBecomeActiveNotification, object: UIApplication.shared)
+    }
+
+    private func waitUntil(
+        _ what: String, seconds: TimeInterval = 20, _ condition: () -> Bool
+    ) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < end else {
+                XCTFail("Not \(what) in time: state=\(wrapper.state) backend=\(String(describing: backend)) errors=\(errors)")
+                throw CancellationError()
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    /// Ten seconds of grey H.264.
+    private static func makeVideo() async throws -> Data {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
+            AVVideoCompressionPropertiesKey: [AVVideoMaxKeyFrameIntervalKey: 24],
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &made)
+        let buffer = try XCTUnwrap(made)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        memset(CVPixelBufferGetBaseAddress(buffer)!, 128, CVPixelBufferGetDataSize(buffer))
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        for frame in 0..<240 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+            adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 24))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        return try Data(contentsOf: file)
+    }
+}
+
+/// One file over HTTP with byte ranges, on a port it keeps across a stop.
+private final class RangeServer: @unchecked Sendable {
+    private let data: Data
+    private let queue = DispatchQueue(label: "RangeServer")
+    private var listener: NWListener?
+    private var connections: [NWConnection] = []
+    private var port: NWEndpoint.Port = .any
+
+    var url: URL { URL(string: "http://127.0.0.1:\(port.rawValue)/video.mp4")! }
+
+    init(serving data: Data) async throws {
+        self.data = data
+        try await start()
+    }
+
+    func start() async throws {
+        let parameters = NWParameters.tcp
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters, on: port)
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            self.connections.append(connection)
+            connection.start(queue: self.queue)
+            self.read(connection, Data())
+        }
+        try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    listener.stateUpdateHandler = nil
+                    ready.resume()
+                case .failed(let error):
+                    listener.stateUpdateHandler = nil
+                    ready.resume(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: queue)
+        }
+        port = listener.port!
+    }
+
+    func stop() {
+        queue.sync {
+            listener?.cancel()
+            listener = nil
+            connections.forEach { $0.forceCancel() }
+            connections = []
+        }
+    }
+
+    private func read(_ connection: NWConnection, _ before: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] chunk, _, done, error in
+            guard let self, let chunk, error == nil else { return connection.cancel() }
+            let request = before + chunk
+            guard let end = request.range(of: Data("\r\n\r\n".utf8)) else {
+                return done ? connection.cancel() : self.read(connection, request)
+            }
+            let head = String(decoding: request[..<end.lowerBound], as: UTF8.self)
+            connection.send(content: self.answer(head), completion: .contentProcessed { _ in
+                self.read(connection, Data(request[end.upperBound...]))
+            })
+        }
+    }
+
+    private func answer(_ head: String) -> Data {
+        var body = data.startIndex..<data.endIndex
+        var status = "200 OK"
+        var range = ""
+        if let line = head.components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("range: bytes=") }) {
+            let ends = line.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+            let from = Int(ends[0]) ?? 0
+            let to = min(ends.count > 1 ? Int(ends[1]) ?? data.count - 1 : data.count - 1, data.count - 1)
+            guard from <= to else {
+                return Data("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(data.count)\r\nContent-Length: 0\r\n\r\n".utf8)
+            }
+            body = from..<(to + 1)
+            status = "206 Partial Content"
+            range = "Content-Range: bytes \(from)-\(to)/\(data.count)\r\n"
+        }
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\n\(range)Content-Length: \(body.count)\r\n\r\n"
+        return Data(header.utf8) + (head.hasPrefix("HEAD") ? Data() : data[body])
     }
 }

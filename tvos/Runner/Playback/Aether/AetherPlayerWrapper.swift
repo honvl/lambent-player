@@ -283,17 +283,45 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         }
     }
 
+    /// Awaited before a reload on the way back to the foreground. Lambent's
+    /// tunnel to the PC listens inside the app, and iOS closes that listener
+    /// with the app suspended, so a reload that ran straight away would be
+    /// refused by a server that is up.
+    static var prepareForegroundReload: (@MainActor () async -> Void)?
+
+    private var isPreparingForegroundReload = false
+
+    /// The load a reload is still owed to. A play sent while nothing is loaded
+    /// moves the engine off paused, so the state can't say it a second time.
+    private var owedReloadGeneration: UInt64?
+
     private func reloadAfterBackgroundTeardownIfNeeded() async {
-        guard ownsEngine, !isAudioOnlySession else { return }
+        guard !isPreparingForegroundReload, ownsEngine, !isAudioOnlySession else { return }
         // The teardown leaves the session paused with no backend, which is
         // the one state an ordinary pause never produces.
-        guard state == .paused else { return }
+        let generation = loadGeneration
+        guard state == .paused || owedReloadGeneration == generation else { return }
         guard let engine = Self.sharedEngine(),
             engine.playbackBackend == .none
         else { return }
+        if let prepare = Self.prepareForegroundReload {
+            owedReloadGeneration = generation
+            isPreparingForegroundReload = true
+            await prepare()
+            isPreparingForegroundReload = false
+            // Stopped, or on another title by now.
+            guard ownsEngine, generation == loadGeneration,
+                engine.playbackBackend == .none
+            else { return }
+            #if canImport(UIKit)
+                // Away again. A session opened now would cross into the
+                // suspension, so the next return does it.
+                guard UIApplication.shared.applicationState != .background else { return }
+            #endif
+        }
+        owedReloadGeneration = nil
         // The engine's reload restores an older subtitle snapshot after its
         // async load. Re-assert the latest host choice only once that completes.
-        let generation = loadGeneration
         secondaryReloadSelection.beginReload(previouslyActive: lastReadySecondaryActive)
         primaryReloadSelection.beginReload(previouslyActive: lastReadyPrimaryActive)
         do {
@@ -303,16 +331,44 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
             if engine.isSessionReady { reapplyPrimaryAfterReload(force: true) }
             engine.pause()
         } catch {
+            // A newer load or a stop took over, and it reports for itself.
+            guard ownsEngine, generation == loadGeneration, !(error is CancellationError)
+            else { return }
+            let info = engine.errorInfo
+            if let kind = Self.lostConnectionKind(
+                error, engineKind: info?.kind.rawValue, underlyingDomain: info?.underlyingDomain)
+            {
+                // The manager reconnects a stream that lost its connection.
+                // Not recoverable, so that local media, which it can't
+                // reconnect, still fails instead of spinning on.
+                // This stands in for the engine's own error for the same
+                // failure (applyPhase).
+                didEmitLoadError = true
+                emitError(
+                    kind: kind, recoverable: false,
+                    message: "Reload after background return failed: \(error)")
+                return
+            }
             // Every recovery downstream re-resolves against the server, which
             // the manager refuses for local media, so a recoverable failure
             // here is dropped and the player spins on.
-            onPlayerError?([
-                "event": "playerError",
-                "kind": "backgroundReload",
-                "recoverable": false,
-                "message": "Reload after background return failed: \(error)",
-            ])
+            emitError(
+                kind: "backgroundReload", recoverable: false,
+                message: "Reload after background return failed: \(error)")
         }
+    }
+
+    /// Which lost connection a failed foreground reload was, or nil when the
+    /// stream itself is at fault. The same source opened before, so one that
+    /// just doesn't open now is unreachable rather than unreadable.
+    nonisolated static func lostConnectionKind(
+        _ error: Error, engineKind: String?, underlyingDomain: String?
+    ) -> String? {
+        if classifyLoadError(error).kind == "network" { return "network" }
+        let kind = classifySessionError(
+            engineKind: engineKind, underlyingDomain: underlyingDomain, afterPlayback: true)
+        if kind == "network" || kind == "source_refused" { return kind }
+        return engineKind == PlaybackErrorKind.sourceOpenFailed.rawValue ? "network" : nil
     }
 
     // MARK: - Engine subscriptions
@@ -1316,7 +1372,7 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         }
     }
 
-    static func classifyLoadError(_ error: Error) -> (kind: String, message: String) {
+    nonisolated static func classifyLoadError(_ error: Error) -> (kind: String, message: String) {
         let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         // A transport failure is not a container the engine cannot read, and
         // labeling it as one sends the host into a transcode retry that meets

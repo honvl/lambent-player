@@ -82,6 +82,9 @@ final class AetherVideoChannel: NSObject, FlutterStreamHandler {
             Task { @MainActor in self?.handle(call) }
         }
         events.setStreamHandler(self)
+        AetherPlayerWrapper.prepareForegroundReload = { [weak self] in
+            await self?.reviveTunnel()
+        }
         #if os(iOS)
             volumeObservation = AVAudioSession.sharedInstance().observe(
                 \.outputVolume, options: [.new]
@@ -92,6 +95,39 @@ final class AetherVideoChannel: NSObject, FlutterStreamHandler {
                 }
             }
         #endif
+    }
+
+    /// Longer than a dead tunnel takes to come back, and short enough that a
+    /// Flutter side that never answers doesn't leave the picture black.
+    private static let tunnelRevivalSeconds: TimeInterval = 5
+
+    /// Has the Flutter side, which owns the tunnel, bring its listener back.
+    private func reviveTunnel() async {
+        await withCheckedContinuation { continuation in
+            let answer = SingleAnswer(continuation)
+            control.invokeMethod("reviveTunnel", arguments: nil) { _ in
+                Task { @MainActor in answer.give() }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(
+                    nanoseconds: UInt64(Self.tunnelRevivalSeconds * 1_000_000_000))
+                answer.give()
+            }
+        }
+    }
+
+    @MainActor
+    private final class SingleAnswer {
+        private var continuation: CheckedContinuation<Void, Never>?
+
+        init(_ continuation: CheckedContinuation<Void, Never>) {
+            self.continuation = continuation
+        }
+
+        func give() {
+            continuation?.resume()
+            continuation = nil
+        }
     }
 
     nonisolated func onListen(withArguments arguments: Any?, eventSink: @escaping FlutterEventSink)

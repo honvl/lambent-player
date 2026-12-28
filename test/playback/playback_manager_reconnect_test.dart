@@ -480,6 +480,34 @@ void main() {
       });
     });
 
+    // What the Apple player reports when its reload on the way back to the
+    // foreground can't reach the server.
+    test('reconnects even when the player calls it unrecoverable', () {
+      final resolver = _Resolver();
+      _withPlayback(resolver, (async, manager, backend, service) {
+        final phases = <PlaybackBringupPhase>[];
+        manager.bringupStateStream.listen((state) => phases.add(state.phase));
+        backend.emitPosition(Duration.zero);
+        backend.errors.add({
+          'event': 'playerError',
+          'kind': 'network',
+          'recoverable': false,
+        });
+        async.flushMicrotasks();
+        expect(manager.isReconnecting, isTrue);
+
+        async.elapse(const Duration(seconds: 1));
+
+        expect(
+          resolver.requests.single.position,
+          const Duration(minutes: 20),
+          reason: 'the failed reload had already zeroed the clock',
+        );
+        expect(phases, isNot(contains(PlaybackBringupPhase.failed)));
+        expect(manager.bringupState.phase, PlaybackBringupPhase.ready);
+      });
+    });
+
     test('backs off, then gives the stream up once the budget is spent', () {
       final resolver = _Resolver();
       _withPlayback(resolver, (async, manager, backend, service) {
