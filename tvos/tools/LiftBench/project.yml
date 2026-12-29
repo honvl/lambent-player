@@ -13,7 +13,8 @@
 #   xcrun devicectl device process launch --console --device <id> app.getlambent.liftbench
 # With no LIFT_* variable it runs the Apple TV run (about 6 minutes; also from the Apple TV's home screen), its summary on the TV and in
 # Documents/bench.txt: `xcrun devicectl device copy from --device <id> --domain-type appDataContainer --domain-identifier
-# app.getlambent.liftbench --source Documents/bench.txt --destination bench.txt`.
+# app.getlambent.liftbench --source Documents/bench.txt --destination bench.txt`. LIFT_SALUTU in the environment (devicectl's
+# --environment-variables '{"LIFT_SALUTU":"1"}'): the player's salutu alone, under a minute; "long": five minutes of it, for the heat.
 name: LiftBench
 options:
   bundleIdPrefix: app.getlambent
@@ -28,6 +29,7 @@ targets:
       - ../../Runner/Playback/Lambent/LambentPrescaler.swift
       - ../../Runner/Playback/Lambent/LambentNeuralScaler.swift
       - ../../Runner/Playback/Lambent/LambentAutoHDR.swift
+      - ../../Runner/Playback/Lambent/LambentSpatialHDR.swift
       - ../../Runner/Playback/Lambent/LambentClientUpscale.swift
       - path: ../../Runner/Shaders
         type: folder
@@ -58,6 +60,7 @@ targets:
       - ../../Runner/Playback/Lambent/LambentPrescaler.swift
       - ../../Runner/Playback/Lambent/LambentNeuralScaler.swift
       - ../../Runner/Playback/Lambent/LambentAutoHDR.swift
+      - ../../Runner/Playback/Lambent/LambentSpatialHDR.swift
       - ../../Runner/Playback/Lambent/LambentClientUpscale.swift
       - path: ../../Runner/Shaders
         type: folder

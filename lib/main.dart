@@ -33,6 +33,7 @@ import 'data/services/media_server_client_factory.dart';
 import 'data/services/crash_report_service.dart';
 import 'data/services/log_service.dart';
 import 'util/lambent_brand.dart';
+import 'util/lambent_screen.dart';
 import 'util/scroll_sensitivity_binding.dart';
 import 'util/silo_image_hooks.dart';
 import 'util/webview_environment.dart';
@@ -748,7 +749,10 @@ class _TunnelListenerResumeObserver with WidgetsBindingObserver {
         _away = true;
       case AppLifecycleState.inactive:
       case AppLifecycleState.resumed:
-        if (_away) unawaited(RemoteAccess.instance.cameBack());
+        if (_away) {
+          unawaited(RemoteAccess.instance.cameBack());
+          LambentScreen.cameBack();
+        }
         _away = false;
       case AppLifecycleState.detached:
         break;

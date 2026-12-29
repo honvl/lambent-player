@@ -11,6 +11,15 @@ private enum TopShelfShared {
             .appendingPathComponent("Library/Caches", isDirectory: true)
             .appendingPathComponent(cacheFileName)
     }
+
+    /// A title's card as the app drew it, once it has.
+    static func card(_ name: String?) -> URL? {
+        guard let name, let cacheFileURL else { return nil }
+        let file = cacheFileURL.deletingLastPathComponent()
+            .appendingPathComponent("topshelf_cards", isDirectory: true)
+            .appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
 }
 
 private struct TopShelfCachePayload: Codable {
@@ -30,6 +39,7 @@ private struct TopShelfCachePayload: Codable {
         let displayURL: String
         let playURL: String
         let playbackProgress: Double?
+        let cardFile: String?
     }
 
     let sections: [Section]
@@ -82,6 +92,11 @@ final class ServiceProvider: TVTopShelfContentProvider {
         for item: TVTopShelfCarouselItem,
         cachedItem: TopShelfCachePayload.Item
     ) {
+        if let card = TopShelfShared.card(cachedItem.cardFile) {
+            item.setImageURL(card, for: [.screenScale1x, .screenScale2x])
+            return
+        }
+
         let image1x = firstValidURL(
             cachedItem.contentImageURL,
             cachedItem.imageURL

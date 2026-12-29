@@ -95,7 +95,7 @@ final class NativeApplePlayerViewController: UIViewController {
     var onSelectEpisodesSeason: ((String) -> Void)?
     var onSelectEpisode: ((String) -> Void)?
     var onEpisodesClosed: (() -> Void)?
-    /// A change made in the 4K HDR chip's sheet, for the Dart side to apply
+    /// A change made in the enhancement chip's panel, for the Dart side to apply
     /// (`enhancement`, `reset`, or `quality`/`hdr`/`dolbyVision`/
     /// `deepenBlacks`/`compare`).
     var onSetLambent: (([String: Any]) -> Void)?
@@ -1663,6 +1663,7 @@ final class NativeApplePlayerViewController: UIViewController {
 
     func applyUiMetadata(_ args: [String: Any]) {
         lambentInfo = args["lambent"] as? [String: Any]
+        lambentPanel?.updateDeviceWork(lambentInfo?["deviceWork"] as? String)
         compareTag.isHidden = !((lambentInfo?["compare"] as? Bool ?? false)
             && (lambentInfo?["enhanced"] as? Bool ?? false))
         headerPrimary = (args["topTitle"] as? String) ?? ""
@@ -2642,7 +2643,7 @@ final class NativeApplePlayerViewController: UIViewController {
             player.seekToLiveEdge()
             if isPaused() { togglePlayPause() }
         case .lambent:
-            presentLambentMenu()
+            presentLambentPanel()
         case .more:
             barExpanded = true
             applyBarLayout()
@@ -2654,74 +2655,19 @@ final class NativeApplePlayerViewController: UIViewController {
 
     // MARK: Lambent
 
-    private static let lambentQualityNames = [1: "1 · Fastest", 2: "2", 3: "3", 4: "4 · Best"]
+    private weak var lambentPanel: LambentEnhancementPanelViewController?
 
-    private func onOff(_ value: Bool) -> String { value ? "On" : "Off" }
-
-    /// The 4K HDR chip's sheet: Lambent Server's PC enhancement for this
-    /// stream. A change goes to the Dart side, which reopens the stream with it.
-    private func presentLambentMenu() {
-        guard let info = lambentInfo else { return }
-        let enhanced = (info["enhanced"] as? Bool) ?? false
-        let sheet = makePlayerMenu(
-            title: (info["label"] as? String) ?? "Enhanced",
-            message: "Lambent PC enhancement", preferredStyle: .actionSheet)
-        let send: ([String: Any]) -> Void = { [weak self] change in self?.onSetLambent?(change) }
-        sheet.addAction(makePlayerAction(title: "PC enhancement: \(onOff(enhanced))", style: .default) { _ in
-            send(["enhancement": !enhanced])
-        })
-        if enhanced {
-            if let quality = (info["quality"] as? NSNumber)?.intValue {
-                let name = Self.lambentQualityNames[quality] ?? "\(quality)"
-                sheet.addAction(makePlayerAction(title: "Upscaling quality: \(name)", style: .default) {
-                    [weak self] _ in self?.presentLambentQualityMenu(current: quality)
-                })
-            }
-            let hdr = info["hdr"] as? Bool
-            if let hdr {
-                sheet.addAction(makePlayerAction(title: "Auto HDR: \(onOff(hdr))", style: .default) { _ in
-                    send(["hdr": !hdr])
-                })
-            }
-            if let dv = info["dolbyVision"] as? Bool, hdr == true {
-                sheet.addAction(makePlayerAction(title: "Dolby Vision: \(onOff(dv))", style: .default) { _ in
-                    send(["dolbyVision": !dv])
-                })
-            }
-            if let blacks = info["deepenBlacks"] as? Bool {
-                sheet.addAction(makePlayerAction(title: "Deepen blacks: \(onOff(blacks))", style: .default) { _ in
-                    send(["deepenBlacks": !blacks])
-                })
-            }
-            let compare = (info["compare"] as? Bool) ?? false
-            sheet.addAction(makePlayerAction(title: "Compare with original: \(onOff(compare))", style: .default) { _ in
-                send(["compare": !compare])
-            })
-            sheet.addAction(makePlayerAction(title: "Reset to server settings", style: .default) { _ in
-                send(["reset": true])
-            })
-        }
-        if !streamInfoSections.isEmpty {
-            sheet.addAction(makePlayerAction(title: "Stream info", style: .default) { [weak self] _ in
-                self?.presentInfoPanel()
-            })
-        }
-        sheet.addAction(makePlayerAction(title: "Cancel", style: .cancel))
-        presentSheet(sheet, from: .lambent)
-    }
-
-    private func presentLambentQualityMenu(current: Int) {
-        let sheet = makePlayerMenu(title: "Upscaling quality", message: nil, preferredStyle: .actionSheet)
-        for quality in 1...4 {
-            let check = quality == current ? "\u{2713} " : ""
-            sheet.addAction(makePlayerAction(
-                title: "\(check)\(Self.lambentQualityNames[quality] ?? "\(quality)")", style: .default
-            ) { [weak self] _ in
-                self?.onSetLambent?(["quality": quality])
-            })
-        }
-        sheet.addAction(makePlayerAction(title: "Cancel", style: .cancel))
-        presentSheet(sheet, from: .lambent)
+    /// The enhancement chip's panel. A change goes to the Dart side, which
+    /// applies it to the stream (appletv_player_host_screen.dart).
+    private func presentLambentPanel() {
+        guard let info = lambentInfo, presentedViewController == nil else { return }
+        let panel = LambentEnhancementPanelViewController(
+            info: info, showsStreamInfo: !streamInfoSections.isEmpty,
+            liveDelay: { [weak self] answer in self?.player.secondsBuffered(answer) },
+            send: { [weak self] change in self?.onSetLambent?(change) },
+            onStreamInfo: { [weak self] in self?.presentInfoPanel() })
+        lambentPanel = panel
+        presentPanel(panel)
     }
 
     /// The chip: a glass pill with the accent dot and the stream's label.

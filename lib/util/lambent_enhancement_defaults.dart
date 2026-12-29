@@ -5,6 +5,7 @@ import '../playback/lossless_audio_bridge.dart';
 import '../preference/preference_constants.dart';
 import '../preference/user_preferences.dart';
 import 'display_refresh.dart';
+import 'lambent_screen.dart';
 import 'platform_detection.dart';
 
 /// This screen's Lambent enhancement defaults, as PlaybackInfo's `Lambent`
@@ -51,8 +52,9 @@ Map<String, Object> lambentScreenDefaults(UserPreferences prefs) {
     // Of its own, not with the custom picture: the player's slider sets it.
     if (strength != UserPreferences.lambentHdrStrength.defaultValue)
       'Strength': strength,
-    'RtxHdr': ?hdr,
-    'DolbyVision': ?dv,
+    // The television has the last word on both.
+    'RtxHdr': ?(LambentScreen.sdrOnly ? false : hdr),
+    'DolbyVision': ?(LambentScreen.takesDolbyVision == false ? false : dv),
     'DeepenBlacks': ?blacks,
     if (interpolate2D) 'Interpolate2D': true,
     'DisplayHz': ?displayHz,
@@ -72,7 +74,9 @@ Map<String, Object> lambentScreenDefaults(UserPreferences prefs) {
 /// changes, so turning enhancement off from the 4K HDR chip survives an
 /// unrelated settings change.
 void bindLambentEnhancementDefaults(UserPreferences prefs) {
-  LambentEnhancement.dolbyVisionWithHdr = !kIsWeb;
+  LambentEnhancement.dolbyVisionWithHdr = () =>
+      LambentScreen.takesDolbyVision != false;
+  LambentEnhancement.sdrOnly = () => LambentScreen.sdrOnly;
   // A build made with --dart-define=LAMBENT_ORIGINAL=true plays Plex's own
   // file, which a simulator can decode where it can't the enhanced HEVC HDR
   // stream.

@@ -6,6 +6,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 import 'package:playback_core/playback_core.dart';
 
 import '../../../util/focus/dpad_keys.dart';
+import '../../../util/lambent_screen.dart';
 import '../../../util/platform_detection.dart';
 import '../focus/focus_theme.dart';
 import '../focusable_dialog_row.dart';
@@ -321,16 +322,19 @@ class _EnhancementPanelBodyState extends State<_EnhancementPanelBody> {
         toggle(
           label: 'Auto HDR',
           value: pending.hdr,
+          disabledReason: LambentScreen.sdrOnly ? LambentScreen.sdrReason : null,
           // Dolby Vision cannot outlive the HDR picture it rides on, and comes
           // on with it (the owner's choice); its own row turns it off again.
           set: (on) => pending.copyWith(
             hdr: on,
             dolbyVision: on
-                ? (LambentEnhancement.dolbyVisionWithHdr || (pending.dolbyVision ?? false))
+                ? (LambentEnhancement.dolbyVisionWithHdr() || (pending.dolbyVision ?? false))
                 : false,
           ),
         ),
-      if (cur.dolbyVision != null)
+      // Left out on a television without it: the picture is HDR10 there
+      // whatever this says.
+      if (cur.dolbyVision != null && LambentScreen.takesDolbyVision != false)
         toggle(
           label: 'Dolby Vision',
           value: pending.dolbyVision,

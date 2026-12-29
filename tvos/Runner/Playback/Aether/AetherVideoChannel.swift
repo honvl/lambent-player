@@ -82,6 +82,7 @@ final class AetherVideoChannel: NSObject, FlutterStreamHandler {
             Task { @MainActor in self?.handle(call) }
         }
         events.setStreamHandler(self)
+        LambentSpatialHDR.preload()
         AetherPlayerWrapper.prepareForegroundReload = { [weak self] in
             await self?.reviveTunnel()
         }

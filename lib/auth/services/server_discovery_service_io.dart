@@ -51,12 +51,13 @@ class ServerDiscoveryService {
   static const _lambentMulticastLock = MethodChannel('org.moonfin/multicast_lock');
   static const _bonjour = MethodChannel('org.moonfin/bonjour');
 
-  /// The Mac app runs in the App Sandbox without
-  /// `com.apple.security.network.server` (App Review flagged it, guideline
-  /// 2.4.5), and without it the sandbox refuses to bind a UDP socket or receive
-  /// on one. So the Mac skips the Jellyfin, Emby and Plex broadcasts and Silo's
-  /// mDNS browse, and finds Lambent Server through the system's Bonjour, as
-  /// iOS and Apple TV do. Servers found nowhere else are added by address.
+  /// The Mac app runs in the App Sandbox, and its
+  /// `com.apple.security.network.server` is there for the Lambent Server tunnel
+  /// alone: App Review was told so (guideline 2.4.5). So the Mac opens no socket
+  /// of its own to look for servers. It skips the Jellyfin, Emby and Plex
+  /// broadcasts and Silo's mDNS browse, and finds Lambent Server through the
+  /// system's Bonjour, as iOS and Apple TV do. Servers found nowhere else are
+  /// added by address.
   static bool get _noAppSockets => PlatformDetection.isMacOS;
 
   Stream<DiscoveredServer> discoverLocalServers() async* {
@@ -90,7 +91,7 @@ class ServerDiscoveryService {
       if (--running == 0 && !controller.isClosed) controller.close();
     }
 
-    // Silo's browse binds UDP 5353 itself, which the Mac's sandbox refuses.
+    // Silo's browse binds UDP 5353 itself, which the Mac leaves alone.
     unawaited(
       (_noAppSockets ? Future<void>.value() : _discoverSilo(emit))
           .whenComplete(finishOne),

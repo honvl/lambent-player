@@ -149,9 +149,32 @@ final class LambentClientUpscaleTests: XCTestCase {
     let other = URL(string: "http://pc:47800/Items/abc/Download?cup=2160&chdr=1")
     XCTAssertNil(LambentClientUpscale.planHeight(other))
     XCTAssertFalse(LambentClientUpscale.planLift(other))
+    // Deepen blacks: its own member; an enhanced stream's `blacks` is the PC's work, done already.
+    XCTAssertTrue(LambentClientUpscale.planDeepenBlacks(paid.flatMap { URL(string: $0.absoluteString + "&cblk=1") }))
+    XCTAssertFalse(LambentClientUpscale.planDeepenBlacks(paid))
+    XCTAssertFalse(LambentClientUpscale.planDeepenBlacks(URL(string: enhanced.replacingOccurrences(of: "blacks=0", with: "blacks=1") + "&chdr=1")))
   }
 
   /// The Apple TV has no power rule: it does what the plan asks, and nothing the plan does not.
+  func testDolbyVisionNeedsTheServersWordAndBothSwitches() {
+    let master = "http://127.0.0.1:52000/v1/enhanced/plex-1/master.m3u8?tv=1&q=4&hdr=1&dv=1&maxh=2160&cup=2160"
+    XCTAssertTrue(LambentClientUpscale.declaresDolbyVision(URL(string: master + "&dvhls=1&start=60.000&t=abc")))
+    // An older server's master doesn't name it, so AVPlayer plays HDR10 whatever the television is asked for.
+    XCTAssertFalse(LambentClientUpscale.declaresDolbyVision(URL(string: master)))
+    // The player's own switches.
+    let offered = master + "&dvhls=1"
+    XCTAssertFalse(LambentClientUpscale.declaresDolbyVision(URL(string: offered.replacingOccurrences(of: "&dv=1", with: "&dv=0"))))
+    XCTAssertFalse(LambentClientUpscale.declaresDolbyVision(URL(string: offered.replacingOccurrences(of: "&hdr=1", with: "&hdr=0"))))
+    XCTAssertFalse(LambentClientUpscale.declaresDolbyVision(URL(string: "http://192.168.1.20/Videos/1/stream.mkv?hdr=1&dv=1&dvhls=1")))
+    XCTAssertFalse(LambentClientUpscale.declaresDolbyVision(nil))
+  }
+
+  /// A picture lifted here keeps a Dolby Vision television in Dolby Vision.
+  func testALiftedPictureKeepsTheTelevisionInDolbyVision() {
+    XCTAssertEqual(LambentClientUpscale.liftRange(takesDolbyVision: true), .dolbyVision)
+    XCTAssertEqual(LambentClientUpscale.liftRange(takesDolbyVision: false), .hdr10)
+  }
+
   func testTheAppleTVDoesWhatThePlanAsks() {
     let hd = (1920, 1080), uhd = (3840, 2160)
     func work(lift: Bool, hdr: Bool = false, upscale: Bool, picture: (Int, Int) = (1920, 1080), fitted: (Int, Int) = (3840, 2160))

@@ -8,6 +8,7 @@ import '../data/services/client_certificate_service.dart';
 import '../data/services/log_service.dart';
 import '../preference/preference_constants.dart';
 import '../preference/user_preferences.dart';
+import '../util/lambent_screen.dart';
 import '../util/loggable_url.dart';
 import '../util/platform_detection.dart';
 
@@ -17,6 +18,7 @@ import 'device_profile_builder.dart';
 import 'dolby_vision_av1.dart';
 import 'engine_trust.dart';
 import 'known_defects.dart';
+import 'lambent_device_upscale.dart';
 import 'letterbox_croppers.dart';
 import 'lossless_audio_bridge.dart';
 import 'server_transcode_capabilities.dart';
@@ -244,7 +246,14 @@ class NativeApplePlayerBackend
       case 'selectEpisodesSeason':
       case 'selectEpisode':
       case 'episodesClosed':
+      case 'openCastPerson':
+      case 'setLambent':
         _uiActionStream.add(map.cast<String, dynamic>());
+      case 'lambentUpscale':
+        final label = map['label']?.toString() ?? '';
+        final network = map['network']?.toString() ?? '';
+        lambentDeviceHdrNetwork.value = network.isEmpty ? null : network;
+        lambentDeviceUpscale.value = label.isEmpty ? null : label;
       case 'tracksChanged':
         _tracksKnown = true;
         _textTrackCount = _toInt(map['textTrackCount']);
@@ -274,6 +283,8 @@ class NativeApplePlayerBackend
       case 'playerError':
       case 'error':
         _logPlaybackError(map);
+        // Before the error goes on: the reopen it leads to asks for SDR.
+        if (map['kind'] == 'hdr_refused') LambentScreen.hdrRefused = true;
         _errorStream.add(map.cast<String, dynamic>());
         _isPlaying = false;
         _isBuffering = false;
@@ -368,6 +379,7 @@ class NativeApplePlayerBackend
           )
         : <String, String>{};
 
+    _clearLambentDeviceWork();
     _completed = false;
     // Until the new session ticks, the previous item's end would stand in
     // for this one's position, and a stop then reports it as watched.
@@ -489,9 +501,16 @@ class NativeApplePlayerBackend
   @override
   LiveSeekWindow? get liveSeekWindow => null;
 
+  /// The next stream says for itself what runs on this device.
+  void _clearLambentDeviceWork() {
+    lambentDeviceHdrNetwork.value = null;
+    lambentDeviceUpscale.value = null;
+  }
+
   @override
   Future<void> stop() async {
     _pendingEmbeddedSubtitle = null;
+    _clearLambentDeviceWork();
     await _invoke<void>('stop');
     if (_isPlaying) {
       _isPlaying = false;

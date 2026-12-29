@@ -10,6 +10,21 @@ import 'package:flutter/foundation.dart';
 /// enhancement panel show it.
 final lambentDeviceUpscale = ValueNotifier<String?>(null);
 
+/// Which Auto HDR network lifts the picture on this device ("Salutu",
+/// "16 tables"), from Apple's native player; null when none does or the player
+/// does not say.
+final lambentDeviceHdrNetwork = ValueNotifier<String?>(null);
+
 /// The panel's word when the plan asked but nothing runs here (AVPlayer shows
 /// the picture); the chip leaves it out. LambentClientUpscale.notNeeded.
 const lambentDeviceNotNeeded = 'Not needed';
+
+/// Its word when the plan asked but the player has no pictures to work on, from
+/// Apple's native player. LambentClientUpscale.unavailable.
+const lambentDeviceUnavailable = 'Not available for this video';
+
+/// Whether [work] (a [lambentDeviceUpscale] value) names work this device does.
+bool lambentDeviceWorks(String? work) =>
+    work != null &&
+    work != lambentDeviceNotNeeded &&
+    work != lambentDeviceUnavailable;

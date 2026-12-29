@@ -62,6 +62,12 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
                 #endif
                 return
             }
+            #if os(tvOS)
+                if call.method == "displayTakesDolbyVision" {
+                    result(VideoCapabilityDetector.displayTakesDolbyVision())
+                    return
+                }
+            #endif
             if call.method == "showStillWatching" {
                 // The Dart side blocks on the answer, so it must know whether
                 // the modal is actually on screen before it starts waiting.
@@ -341,6 +347,12 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
         }
         created.onPlayerError = { [weak self] payload in
             self?.send(payload)
+        }
+        // What this device does to the picture, for the enhancement chip and panel.
+        created.onLambentUpscale = { [weak self, weak created] label in
+            self?.send([
+                "event": "lambentUpscale", "label": label ?? "", "network": created?.lambentHDRNetwork ?? "",
+            ])
         }
         if audioOnly {
             startStateTimer()
@@ -656,6 +668,7 @@ final class NativeApplePlayerChannel: NSObject, FlutterStreamHandler {
                     from: args["externalSubtitles"]),
                 subtitleDelay: ((args["subtitleDelayMs"] as? NSNumber)?.doubleValue ?? 0) / 1000,
                 secondarySubtitle: AetherPlayerWrapper.secondarySubtitleConfiguration(from: args),
+                videoFrameRate: (args["videoFrameRate"] as? NSNumber).map(\.doubleValue).flatMap { $0 > 0 ? $0 : nil },
                 cadenceSlowdown: (args["cadenceSlowdown"] as? Bool) ?? false,
                 cadenceTip: AetherPlayerWrapper.cadenceTip(from: args)))
         player.setForceSubtitlesDisabledOnStart(

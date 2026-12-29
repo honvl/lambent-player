@@ -218,9 +218,9 @@ class MainFlutterWindow: NSWindow {
 }
 
 /// Bonjour browsing for Dart's server discovery, as on iOS (ios/Runner/AppDelegate.swift).
-/// The multicast_dns package binds its own UDP socket, which the App Sandbox
-/// refuses without com.apple.security.network.server, an entitlement App Review
-/// rejects for an app that runs no server (guideline 2.4.5); the system's
+/// The multicast_dns package binds its own UDP socket, which needs
+/// com.apple.security.network.server. That entitlement is there for the Lambent
+/// Server tunnel alone, as App Review was told (guideline 2.4.5); the system's
 /// Bonjour needs only the service type in NSBonjourServices. `browse` collects
 /// what resolves within the timeout: name, IPv4 host, port and TXT fields.
 final class BonjourChannel: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {

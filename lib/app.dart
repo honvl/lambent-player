@@ -74,6 +74,7 @@ import 'util/global_shortcut_focus.dart';
 import 'util/focus/input_mode_tracker.dart';
 import 'util/idiom/app_ui_idiom.dart';
 import 'util/idiom/glass_capability.dart';
+import 'util/lambent_screen.dart';
 import 'util/platform_detection.dart';
 import 'util/tv_ui_scale.dart';
 import 'ui/widgets/overlay_sheet.dart';
@@ -110,8 +111,10 @@ class _MoonfinAppState extends State<MoonfinApp> {
     AppUiIdiomResolver.setOverride(_prefs.get(UserPreferences.interfaceStyle));
     GlassCapability.apply(_prefs.get(UserPreferences.glassQuality));
     bindLambentEnhancementDefaults(_prefs);
-    LambentEnhancement.beforePlay =
-        LambentEnhanceService.instance.freshenForPlay;
+    LambentEnhancement.beforePlay = () => Future.wait([
+      LambentEnhanceService.instance.freshenForPlay(),
+      LambentScreen.refresh(),
+    ]);
     _prefs.addListener(_syncThemeFromPrefs);
     _prefs.addListener(_syncLocaleFromPrefs);
     _prefs.addListener(_syncIdiomFromPrefs);

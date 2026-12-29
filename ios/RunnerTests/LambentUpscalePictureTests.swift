@@ -462,6 +462,75 @@ final class LambentUpscalePictureTests: XCTestCase {
     }
   }
 
+  // MARK: Auto HDR's better network (salutu)
+
+  /// Lambent's Mac enhancer's 10-bit luma codes for `referencePicture` through salutu, at `referencePoints` (its Agcm.swift).
+  private static let spatialCodes: [Double] = [225, 328, 468, 577, 618, 268, 597, 470]
+
+  /// A processor with salutu loaded, on a GPU that runs it (an A19, an M5) with its weights in the bundle.
+  private func spatialProcessor() throws -> LambentLiftProcessor {
+    let wasEnabled = LambentSpatialHDR.enabled
+    LambentSpatialHDR.enabled = true
+    addTeardownBlock { LambentSpatialHDR.enabled = wasEnabled }
+    let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+    guard LambentSpatialHDR.available(device) else { throw XCTSkip("salutu does not run here, or its weights are not in this bundle") }
+    XCTAssertNotNil(LambentSpatialHDR.loadNow(device), "salutu loads where it is available")
+    let processor = try XCTUnwrap(LambentLiftProcessor())
+    processor.reset()
+    processor.hdr = true
+    processor.frameRate = 24
+    return processor
+  }
+
+  func testSpatialAutoHDRIsTheServers() throws {
+    let processor = try spatialProcessor()
+    let out = try XCTUnwrap(processor.process(try referencePicture(), deadline: .infinity))
+    XCTAssertEqual(processor.takeReport().lift, "salutu")
+    CVPixelBufferLockBaseAddress(out, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(out, .readOnly) }
+    let y = CVPixelBufferGetBaseAddressOfPlane(out, 0)!.assumingMemoryBound(to: UInt16.self)
+    let row = CVPixelBufferGetBytesPerRowOfPlane(out, 0) / 2
+    for ((px, py), expected) in zip(Self.referencePoints, Self.spatialCodes) {
+      XCTAssertEqual(Double(y[py * row + px]) / 64, expected, accuracy: 1.5, "salutu's picture at (\(px), \(py))")
+    }
+  }
+
+  /// Over 30 fps the bank of tables lifts; a small title upscaled still goes through salutu.
+  func testSpatialAutoHDRByTheTitle() throws {
+    let processor = try spatialProcessor()
+    processor.outputSize = (1920, 1080)
+    processor.force(.catmullRom)
+    let small = try XCTUnwrap(processor.process(try referencePicture(), deadline: .infinity))
+    XCTAssertEqual(CVPixelBufferGetWidth(small), 1920)
+    XCTAssertEqual(processor.takeReport().lift, "salutu")
+    processor.frameRate = 59.94
+    _ = try XCTUnwrap(processor.process(try referencePicture(), deadline: .infinity))
+    XCTAssertEqual(processor.takeReport().lift, "16 tables")
+  }
+
+  /// A title it falls behind on goes to the tables, and the scaler stays.
+  func testSpatialAutoHDRStepsDownBeforeTheScaler() throws {
+    let processor = try spatialProcessor()
+    processor.outputSize = (1920, 1080)
+    processor.force(ladder: [.catmullRom, .none])
+    _ = processor.process(try referencePicture(), deadline: .infinity)
+    // A frame no picture can make, though not one over `mostFrameRate`.
+    processor.lateAfter = 0
+    for _ in 0..<140 { _ = processor.process(try referencePicture(), deadline: .infinity) }
+    XCTAssertEqual(processor.takeReport().lift, "16 tables")
+    XCTAssertEqual(processor.scaler, .catmullRom)
+  }
+
+  func testSpatialNetworkSize() {
+    XCTAssertNil(LambentSpatialHDR.networkSize(picture: (1920, 1080), upscaled: true).map { "\($0)" })
+    XCTAssertNil(LambentSpatialHDR.networkSize(picture: (1920, 800), upscaled: true).map { "\($0)" })
+    XCTAssertNil(LambentSpatialHDR.networkSize(picture: (1440, 1080), upscaled: true).map { "\($0)" })
+    XCTAssertNil(LambentSpatialHDR.networkSize(picture: (1280, 720), upscaled: false).map { "\($0)" })
+    XCTAssertTrue(LambentSpatialHDR.networkSize(picture: (1280, 720), upscaled: true)! == (1920, 1080))
+    XCTAssertTrue(LambentSpatialHDR.networkSize(picture: (720, 480), upscaled: true)! == (1620, 1080))
+    XCTAssertTrue(LambentSpatialHDR.networkSize(picture: (3840, 1600), upscaled: false)! == (1920, 800))
+  }
+
   /// Upscaled and lifted in one: the 4K output is HDR10 through the same table.
   func testAutoHDRUpscaled() throws {
     let processor = try XCTUnwrap(LambentLiftProcessor())
@@ -475,5 +544,73 @@ final class LambentUpscalePictureTests: XCTestCase {
     XCTAssertEqual(CVPixelBufferGetWidth(out), 1280)
     let transfer = CVBufferCopyAttachment(out, kCVImageBufferTransferFunctionKey, nil) as? String
     XCTAssertEqual(transfer, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String)
+  }
+
+  /// A flat 640 x 360 picture of one 8-bit colour, with a block of `dark` luma over the darkest twentieth of the measured middle.
+  private func flat(_ y: UInt8, dark: UInt8, cb: UInt8 = 128, cr: UInt8 = 128) throws -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    let attrs: [String: Any] = [
+      kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+    ]
+    CVPixelBufferCreate(nil, 640, 360, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs as CFDictionary, &made)
+    let buffer = try XCTUnwrap(made)
+    CVPixelBufferLockBaseAddress(buffer, [])
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    let (luma, chroma) = (CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!, CVPixelBufferGetBaseAddressOfPlane(buffer, 1)!)
+    let (lumaRow, chromaRow) = (CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), CVPixelBufferGetBytesPerRowOfPlane(buffer, 1))
+    for row in 0..<360 {
+      for col in 0..<640 {
+        luma.storeBytes(of: (240..<400).contains(col) && (140..<220).contains(row) ? dark : y, toByteOffset: row * lumaRow + col, as: UInt8.self)
+      }
+    }
+    for row in 0..<180 {
+      for col in 0..<320 {
+        chroma.storeBytes(of: cb, toByteOffset: row * chromaRow + col * 2, as: UInt8.self)
+        chroma.storeBytes(of: cr, toByteOffset: row * chromaRow + col * 2 + 1, as: UInt8.self)
+      }
+    }
+    return buffer
+  }
+
+  /// A 10-bit picture's Y', Cb and Cr codes at a luma place.
+  private func codes(_ picture: CVPixelBuffer, _ x: Int, _ y: Int) -> [Int] {
+    CVPixelBufferLockBaseAddress(picture, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+    func code(_ plane: Int, _ row: Int, _ col: Int) -> Int {
+      Int(CVPixelBufferGetBaseAddressOfPlane(picture, plane)!.load(
+        fromByteOffset: row * CVPixelBufferGetBytesPerRowOfPlane(picture, plane) + col * 2, as: UInt16.self) >> 6)
+    }
+    return [code(0, y, x), code(1, y / 2, x / 2 * 2), code(1, y / 2, x / 2 * 2 + 1)]
+  }
+
+  /// Deepen blacks: a title whose black is dark grey gets its black back, and the rest of the picture keeps its place and its hue.
+  func testDeepenBlacksBringsARaisedFloorDown() throws {
+    let blacks = try XCTUnwrap(LambentDeepenBlacks())
+    // Code 31 is 6.8% of the way to white.
+    let out = blacks.process(try flat(150, dark: 31), at: 10)
+    XCTAssertEqual(CVPixelBufferGetPixelFormatType(out), kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+    XCTAssertEqual(Double(codes(out, 320, 180)[0] - 64) / 876, 0.016, accuracy: 0.002)
+    XCTAssertEqual(codes(out, 100, 20), [600, 512, 512], "above half grey nothing moves")
+    // A dark colour: Y' and chroma come down together.
+    let colour = codes(blacks.process(try flat(60, dark: 31, cb: 148, cr: 118), at: 10.04), 100, 20)
+    let ratio = Double(colour[0] - 64) / Double(60 * 4 - 64)
+    XCTAssertLessThan(ratio, 0.95)
+    XCTAssertEqual(Double(colour[1] - 512), 80 * ratio, accuracy: 1.5)
+    XCTAssertEqual(Double(colour[2] - 512), -40 * ratio, accuracy: 1.5)
+  }
+
+  /// A title with real blacks is left alone, and a scene without shadows does not move the floor; the next title starts afresh.
+  func testDeepenBlacksLeavesRealBlacksAlone() throws {
+    let blacks = try XCTUnwrap(LambentDeepenBlacks())
+    let real = try flat(150, dark: 16)
+    XCTAssertTrue(blacks.process(real, at: 0) === real)
+    blacks.reset()
+    _ = blacks.process(try flat(150, dark: 31), at: 0)
+    let floor = blacks.report.floor
+    XCTAssertGreaterThan(floor, 0.06)
+    _ = blacks.process(try flat(200, dark: 200), at: 1)
+    XCTAssertEqual(blacks.report.floor, floor)
+    blacks.reset()
+    XCTAssertLessThan(blacks.report.floor, 0)
   }
 }

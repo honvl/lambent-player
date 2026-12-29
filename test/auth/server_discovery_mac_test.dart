@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonfin/auth/services/server_discovery_service_io.dart';
 import 'package:server_core/server_core.dart';
 
-/// The Mac app has no com.apple.security.network.server, so its sandbox refuses
-/// any UDP socket of the app's own: discovery there must go through the
+/// The Mac app has com.apple.security.network.server for the Lambent Server
+/// tunnel alone, as App Review was told: discovery there must go through the
 /// system's Bonjour and leave the broadcasts and Silo's mDNS browse alone.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

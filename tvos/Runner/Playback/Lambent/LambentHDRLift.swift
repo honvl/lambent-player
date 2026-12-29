@@ -20,15 +20,16 @@ import os
 /// AetherEngine plays the title through AVPlayer as usual. Its frames are
 /// taken from an `AVPlayerItemVideoOutput`, lifted on the GPU by Lambent Auto
 /// HDR's bank of sixteen tables (LambentAutoHDR.swift, each picture its own
-/// table), and presented as BT.2020 PQ in an `AVSampleBufferDisplayLayer` laid
-/// over the hidden `AVPlayerLayer`. The panel is asked for HDR10 at the film's
-/// rate.
+/// table; on an A19 up to 30 fps by salutu, LambentSpatialHDR.swift), and presented as BT.2020 PQ in an `AVSampleBufferDisplayLayer` laid
+/// over the hidden `AVPlayerLayer`. The television is asked for Dolby Vision, or
+/// HDR10 where it has none, at the film's rate (`LambentTVMode`).
 ///
 /// `cup` in the enhanced stream's URL upscales (the AI upscaler on the Neural Engine, else a shader; LambentLiftProcessor.swift; the
 /// picture keeps the PC's colours, SDR or HDR10, an HDR10 one through the shaders: the AI upscaler's network was trained on SDR),
 /// `chdr=1` lifts an SDR picture to HDR10 (only with Auto HDR's weights in the bundle). The Apple TV does what the plan asks (`LambentClientUpscale.appleTVWork`); the iPad only
 /// what is worth its power (`LambentClientUpscale.iPadWork`); else AVPlayer shows the picture itself. A Dolby Vision stream is left
-/// to AVPlayer, which keeps its metadata. In a compare (`cmp=1`, the PC's original on the left half) only the right half is done
+/// to AVPlayer, which keeps its metadata. `cblk=1` deepens an SDR picture's raised blacks before both (LambentDeepenBlacks.swift).
+/// `cblk` comes only with a direct play: the PC's own stream has had it done. In a compare (`cmp=1`, the PC's original on the left half) only the right half is done
 /// here, over AVPlayer's own picture. Logs `[LambentHDR]` lines every 2 s.
 @MainActor
 final class LambentHDRLift {
@@ -40,6 +41,10 @@ final class LambentHDRLift {
     private var displayLayer: AVSampleBufferDisplayLayer { liftView.layer as! AVSampleBufferDisplayLayer }
     private var link: CADisplayLink?
     private let processor: LambentLiftProcessor
+    /// Deepen blacks, on `packQueue`; made for the first title that asks.
+    private lazy var deepenBlacks = LambentDeepenBlacks()
+    /// The plan gives this device Deepen blacks (`cblk=1`); off for an HDR picture.
+    private var deepens = false
     private let queue = DispatchQueue(label: "lambent.hdr-lift", qos: .userInteractive)
     /// The AI upscaler's first two stages, each a picture ahead of the next: the pack on the GPU, then the network on the Neural Engine;
     /// `queue` finishes on the GPU.
@@ -49,7 +54,6 @@ final class LambentHDRLift {
     private let latency = OSAllocatedUnfairLock(initialState: 0.0)
     private var frameRate: Double = 24
     private var lastReport = CACurrentMediaTime()
-    private var requestedHDR = false
     private var started = false
     private var hdr = false
     /// The plan's most lines for the client's upscale (`cup`); nil: the plan does not ask.
@@ -65,6 +69,8 @@ final class LambentHDRLift {
     /// What the player's chip and panel call the upscale running here (`LambentClientUpscale.label`), nil when none is; called on the
     /// main thread when it changes.
     var onUpscale: ((String?) -> Void)?
+    /// The Auto HDR network that lifted the last pictures ("Salutu", "16 tables"), "" for none: the player's panel names it.
+    private(set) var network = ""
     private var reportedLabel: String?
     /// How far ahead of the next vsync a picture is fetched and shown, so the processing time does not put the picture behind the
     /// sound (0 when a picture is ready by the next vsync).
@@ -80,9 +86,14 @@ final class LambentHDRLift {
 
     var isRunning: Bool { output != nil }
 
+    /// This device can lift (Auto HDR's weights are in the bundle).
+    var canLift: Bool { processor.canLift }
+
     /// Starts on the engine's AVPlayer once its item exists, when the plan asks (`planHeight`, its `cup`; `lift`, its `chdr=1`) or for
-    /// the free upscale (`free`), and not for Dolby Vision; `compare`: the stream is a compare (`cmp=1`).
-    func start(engine: AetherEngine, in view: LiftHostView, planHeight: Int?, lift: Bool, compare: Bool, free: Bool = false) -> Bool {
+    /// the free upscale (`free`), and not for Dolby Vision; `compare`: the stream is a compare (`cmp=1`); `deepenBlacks`: its `cblk=1`.
+    func start(engine: AetherEngine, in view: LiftHostView, planHeight: Int?, lift: Bool, compare: Bool, free: Bool = false, deepenBlacks: Bool = false)
+        -> Bool
+    {
         guard planHeight != nil || lift || free, engine.sourceVideoFormat != .dolbyVision else { return false }
         guard output == nil, let layer = engine.nativePlayerLayer, let item = layer.player?.currentItem
         else { return false }
@@ -112,6 +123,8 @@ final class LambentHDRLift {
         liftView.rightHalfOnly = compare
         started = false
         lead = 0
+        deepens = deepenBlacks
+        if deepens, let blacks = self.deepenBlacks { packQueue.async { blacks.reset() } }
         processor.reset()
         processor.useLadder(free: free)
         processor.hdr = hdr
@@ -149,8 +162,8 @@ final class LambentHDRLift {
         #endif
         link.add(to: .main, forMode: .common)
         self.link = link
-        NSLog("[LambentHDR] started fps %.3f bitrate %lld plan %@%@%@", frameRate, engine.sourceVideoBitrate,
-            planHeight.map { "cup=\($0)" } ?? (free ? "free" : "none"), lift ? " chdr" : "", compare ? " compare" : "")
+        NSLog("[LambentHDR] started fps %.3f bitrate %lld plan %@%@%@%@", frameRate, engine.sourceVideoBitrate,
+            planHeight.map { "cup=\($0)" } ?? (free ? "free" : "none"), lift ? " chdr" : "", deepenBlacks ? " cblk" : "", compare ? " compare" : "")
         return true
     }
 
@@ -164,43 +177,16 @@ final class LambentHDRLift {
         playerLayer = nil
         displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
         liftView.removeFromSuperview()
-        #if os(tvOS)
-            if requestedHDR, let window = host?.window {
-                window.avDisplayManager.preferredDisplayCriteria = nil
-            }
-        #endif
-        requestedHDR = false
         report(label: nil)
         started = false
         host = nil
     }
 
-    /// Asks the panel for HDR10 at the film's rate. AetherEngine programmed SDR
-    /// criteria for an SDR source at load; this replaces them.
-    private func requestHDR10(in view: LiftHostView, width: Int, height: Int) {
-        requestedHDR = true
-        #if os(tvOS)
-        guard let window = view.window else { return }
-        let extensions: [CFString: Any] = [
-            kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
-            kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
-            kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
-        ]
-        var description: CMVideoFormatDescription?
-        CMVideoFormatDescriptionCreate(
-            allocator: nil, codecType: kCMVideoCodecType_HEVC, width: Int32(max(width, 1)),
-            height: Int32(max(height, 1)), extensions: extensions as CFDictionary,
-            formatDescriptionOut: &description)
-        guard let description else { return }
-        window.avDisplayManager.preferredDisplayCriteria = AVDisplayCriteria(
-            refreshRate: Float(frameRate), formatDescription: description)
-        #endif
-    }
-
     /// Tells the player what upscales here, when that changes.
-    private func report(label: String?) {
-        guard label != reportedLabel else { return }
+    private func report(label: String?, network: String = "") {
+        guard label != reportedLabel || network != self.network else { return }
         reportedLabel = label
+        self.network = network
         onUpscale?(label)
     }
 
@@ -213,8 +199,8 @@ final class LambentHDRLift {
         {
             if !started {
                 started = true
-                // The first picture says what the stream really is (the probe can call it SDR). A lift puts the panel in HDR10 at
-                // the picture's size.
+                // The first picture says what the stream really is (the probe can call it SDR). A lift needs the television in
+                // Dolby Vision or HDR10.
                 let transfer = CVBufferCopyAttachment(source, kCVImageBufferTransferFunctionKey, nil) as? String
                 let alreadyHDR = transfer == (kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String)
                     || transfer == (kCVImageBufferTransferFunction_ITU_R_2100_HLG as String)
@@ -261,6 +247,7 @@ final class LambentHDRLift {
                 processor.outputSize = work.size
                 // The PC's HDR10 keeps its colours (upscaling only); the shaders take it.
                 if alreadyHDR {
+                    deepens = false
                     NSLog("[LambentHDR] the stream is HDR (%@): upscaling with the shaders", transfer ?? "")
                     processor.skipNeural()
                 }
@@ -274,7 +261,13 @@ final class LambentHDRLift {
                 }
                 #endif
                 pictureSize = (w, h)
-                if hdr { requestHDR10(in: host, width: w, height: h) }
+                #if os(tvOS)
+                    // Already asked while the title opened, when it was known to be SDR (AetherPlayerWrapper): then this does nothing.
+                    if hdr, let window = host.window {
+                        LambentTVMode.ask(
+                            LambentClientUpscale.liftRange(takesDolbyVision: LambentTVMode.takesDolbyVision), rate: frameRate, in: window)
+                    }
+                #endif
                 updateLead(link)
                 NSLog("[LambentHDR] first picture %dx%d, %@ at %.3f Hz, shown at %@, scaler %@", w, h, hdr ? "HDR10" : "SDR", frameRate,
                     processor.outputSize.map { "\($0.0)x\($0.1)" } ?? "its own size", "\(processor.scaler)")
@@ -291,7 +284,9 @@ final class LambentHDRLift {
             if taken {
                 let fetched = CACurrentMediaTime()
                 let queue = queue, latency = latency, neuralQueue = neuralQueue
+                let blacks = deepens ? deepenBlacks : nil, time = itemTime.seconds
                 packQueue.async {
+                  let source = blacks?.process(source, at: time) ?? source
                   let packed = processor.pack(source)
                   neuralQueue.async {
                     let prepared = packed.flatMap { processor.infer($0) }
@@ -325,24 +320,40 @@ final class LambentHDRLift {
             #else
                 let switching = false
             #endif
+            #if os(tvOS)
+                logMissed()
+            #endif
             let hdr = hdr
+            let blacks = deepens ? deepenBlacks?.report : nil
             queue.async { [processor] in
                 let r = processor.takeReport()
                 // The ladder may have stepped down (or to none) since the last report.
                 let label = r.frames > 0
                     ? LambentClientUpscale.label(
                         hdr: hdr, scaler: processor.outputSize != nil && r.format.contains("->") ? processor.scaler : nil) : nil
+                let network = hdr && r.frames > 0 ? (r.lift == "salutu" ? "Salutu" : r.lift) : ""
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.output != nil else { return }
-                    self.report(label: label)
+                    self.report(label: label, network: network)
                 }
                 NSLog(
-                    "[LambentHDR] frames %d late %d gpu_ms mean %.3f p95 %.3f ane_ms %.3f edr_headroom %.2f switching %@ %@ %@%@",
+                    "[LambentHDR] frames %d late %d gpu_ms mean %.3f p95 %.3f ane_ms %.3f edr_headroom %.2f switching %@ %@ %@%@%@",
                     r.frames, r.late, r.meanMs, r.p95Ms, r.engineMs, headroom, switching ? "yes" : "no", r.format, r.scaler,
-                    hdr ? " auto_hdr tables" : "")
+                    hdr ? " auto_hdr \(r.lift)" : "", blacks.map { String(format: " black_floor %.3f lift %.3f", $0.floor, $0.lift) } ?? "")
             }
         }
     }
+
+    #if os(tvOS)
+        /// The display layer's own count: pictures it was given, and those that never reached the screen. A picture made in time can still
+        /// be missed, which the report's `late` does not see.
+        private func logMissed() {
+            displayLayer.sampleBufferRenderer.loadVideoPerformanceMetrics { metrics in
+                guard let metrics, metrics.numberOfDroppedFrames > 0 else { return }
+                NSLog("[LambentHDR] missed the screen: %ld of %ld pictures", metrics.numberOfDroppedFrames, metrics.totalNumberOfFrames)
+            }
+        }
+    #endif
 
     #if os(macOS)
         /// A Mac's window changes size while playing: the upscale follows it, in pixels.
@@ -356,6 +367,10 @@ final class LambentHDRLift {
         }
     #endif
 
+    /// How long before its time a picture is waiting for the Apple TV's compositor, on top of the time it takes to make: two vsyncs at
+    /// 23.976 Hz.
+    private static let compositorSlack = 0.0834
+
     /// As many vsyncs ahead as a picture takes from fetch to display layer, less the one the display link already gives (with 3 ms to
     /// spare). With the AI upscaler that is its three stages, a picture apart, so pictures are fetched two or three film frames ahead;
     /// the shaders fit in one. Before the first measurement, the AI upscaler counts as 60 ms. Changes only when that count of vsyncs does (one picture is skipped or repeated then).
@@ -363,7 +378,18 @@ final class LambentHDRLift {
         let d = max(link.duration, 1.0 / 120)
         var took = latency.withLock { $0 }
         if took == 0 { took = processor.scaler.isNeural ? 0.060 : 0 }
-        let want = d * min(8, max(0, ceil((took + 0.003) / d) - 1))
+        var want = d * min(8, max(0, ceil((took + 0.003) / d) - 1))
+        #if os(tvOS)
+            // Every picture was ready in time and still one in eight missed the screen on an Apple TV with an A19 (the display layer's own
+            // count, 2026-12-29): salutu's work holds up the system's compositor, which then needs pictures waiting for it. With 83 ms
+            // more in hand none is missed; with 42 ms as many as with none. The sixteen tables missed none
+            // on the same box without it, so 60 fps titles and older Apple TVs (not measured) stay as they were.
+            if hdr, processor.usesSpatial {
+                want += d * (Self.compositorSlack / d).rounded()
+                // A mean on the edge of a vsync would go back and forth, skipping or repeating a picture each time.
+                if want < lead, lead - want < 1.5 * d { return }
+            }
+        #endif
         if abs(want - lead) > 0.001 { lead = want }
     }
 
@@ -381,6 +407,52 @@ final class LambentHDRLift {
         return sample
     }
 }
+
+#if os(tvOS)
+    /// The mode Lambent asks of the television in the engine's place: for the PC's Dolby Vision and for a picture lifted here. One for
+    /// the app, as the engine and the window are.
+    @MainActor
+    enum LambentTVMode {
+        private static var asked: (range: LambentClientUpscale.TVRange, rate: Double)?
+        private static var lastTakesDolbyVision = false
+
+        /// The television takes Dolby Vision. tvOS can name no mode at all for a moment as the app returns to the front: then the last
+        /// answer stands.
+        static var takesDolbyVision: Bool {
+            let modes = AVPlayer.availableHDRModes
+            if !modes.isEmpty { lastTakesDolbyVision = modes.contains(.dolbyVision) }
+            return lastTakesDolbyVision
+        }
+
+        /// Asks for `range` at the film's rate. The format's codec picks the HDMI mode: dvh1 for Dolby Vision, hvc1 for the others. Asking
+        /// again for the mode already asked for can start another switch, so that does nothing.
+        static func ask(_ range: LambentClientUpscale.TVRange, rate: Double, in window: UIWindow) {
+            let manager = window.avDisplayManager
+            if let asked, asked.range == range, abs(asked.rate - rate) < 0.01, manager.preferredDisplayCriteria != nil { return }
+            let extensions: [CFString: Any] = [
+                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                kCMFormatDescriptionExtension_TransferFunction: range == .hlg
+                    ? kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG : kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+            ]
+            var description: CMVideoFormatDescription?
+            CMVideoFormatDescriptionCreate(
+                allocator: nil, codecType: range == .dolbyVision ? kCMVideoCodecType_DolbyVisionHEVC : kCMVideoCodecType_HEVC,
+                width: 3840, height: 2160, extensions: extensions as CFDictionary, formatDescriptionOut: &description)
+            guard let description else { return }
+            manager.preferredDisplayCriteria = AVDisplayCriteria(refreshRate: Float(rate), formatDescription: description)
+            asked = (range, rate)
+            NSLog("[LambentHDR] asked the television for %@ at %.3f Hz", "\(range)", rate)
+        }
+
+        /// Takes the request back; the television returns to the mode of its menus.
+        static func release(_ window: UIWindow?) {
+            guard asked != nil else { return }
+            asked = nil
+            window?.avDisplayManager.preferredDisplayCriteria = nil
+        }
+    }
+#endif
 
 /// The lifted picture's view: its layer is the sample-buffer layer.
 #if canImport(UIKit)

@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonfin/ui/widgets/playback/enhancement_panel.dart';
+import 'package:moonfin/util/platform_detection.dart';
 import 'package:playback_core/playback_core.dart';
 
 void main() {
@@ -50,6 +52,35 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     return applied;
+  }
+
+  for (final (types, dolbyVision, hdr) in [
+    (['DOLBY_VISION', 'HDR10'], findsOneWidget, findsNothing),
+    (['HDR10'], findsNothing, findsNothing),
+    (<String>[], findsNothing, findsOneWidget),
+  ]) {
+    testWidgets('a television with $types gets the rows it can show', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      PlatformDetection.setTvMode(true);
+      PlatformDetection.setDisplayHdrTypes(types);
+      try {
+        final applied = await open(tester);
+        expect(find.text('Dolby Vision'), dolbyVision);
+        expect(find.text('Auto HDR'), findsOneWidget);
+        expect(find.text('TV is in SDR'), hdr);
+        if (types.isEmpty) {
+          await tester.tap(find.text('Auto HDR'));
+          await tester.pumpAndSettle();
+          expect(applied, isEmpty);
+        }
+      } finally {
+        PlatformDetection.setDisplayHdrTypes(null);
+        PlatformDetection.setTvMode(false);
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   }
 
   testWidgets('no frame interpolation row unless it is offered', (

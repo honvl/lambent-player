@@ -12,7 +12,8 @@ void main() {
     LambentEnhancement.screenDefaults = () => const {};
     LambentEnhancement.compareOnly = false;
     LambentEnhancement.interpolateInsist = false;
-    LambentEnhancement.dolbyVisionWithHdr = true;
+    LambentEnhancement.dolbyVisionWithHdr = () => true;
+    LambentEnhancement.sdrOnly = () => false;
   });
 
   group('frame interpolation', () {
@@ -281,7 +282,7 @@ void main() {
       LambentEnhancement.overrides = const LambentEnhancement(hdr: true, dolbyVision: false);
       expect(Uri.parse(LambentEnhancement.applyOverrides(sdr)).queryParameters['dv'], '0');
       LambentEnhancement.overrides = const LambentEnhancement(hdr: true);
-      LambentEnhancement.dolbyVisionWithHdr = false;
+      LambentEnhancement.dolbyVisionWithHdr = () => false;
       expect(Uri.parse(LambentEnhancement.applyOverrides(sdr)).queryParameters['dv'], '0');
     });
 

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		16638F3C916615F7C9744D86 /* LambentClientUpscale.swift in Sources */ = {isa = PBXBuildFile; fileRef = A33AF9064DD1EFFDE6FC13CE /* LambentClientUpscale.swift */; };
+		6DE4F52DE4389B37C009B5A3 /* LambentEnhancementPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12E5B8A25F1039AD5B20E73 /* LambentEnhancementPanel.swift */; };
 		0520DB98CE279F2BA3B6E562 /* MoonfinTvosStubs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B47F49C774D38D5782E3CF3 /* MoonfinTvosStubs.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		28586AEB6E5AC8DAEF7571AA /* AetherPlayerWrapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BA87242020D32A77511E6D3 /* AetherPlayerWrapper.swift */; };
@@ -24,6 +25,8 @@
 		5C0A11E57043E0B1A7E5D001 /* AppleTvStoreChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0A11E57043E0B1A7E5D002 /* AppleTvStoreChannel.swift */; };
 		76204B7FA09C5286ACA2FE6C /* AssRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BD358BD8ADA249714B0CC1 /* AssRenderer.swift */; };
 		AE6D89BBE542A843A359C534 /* LambentAutoHDR.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3F82A0D1BB35A93AB818318 /* LambentAutoHDR.swift */; };
+		3386579AF0AF49C2BD5058EE /* LambentSpatialHDR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 309CC22F413E18E7BD79D82E /* LambentSpatialHDR.swift */; };
+		875690BC14004CEBB2105FAA /* LambentDeepenBlacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69E145008ABF45FA8889608D /* LambentDeepenBlacks.swift */; };
 		8EF7595F88274A8643D6C9D7 /* LambentHDRLift.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1957573048FCCD9E13ABC0FE /* LambentHDRLift.swift */; };
 		78881C895CCFB1BC9086906F /* LambentPrescaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 613D30136DC6E2E5FBE41DDA /* LambentPrescaler.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* LambentNeuralScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F1E2D3C4B5A69788796A5B4 /* LambentNeuralScaler.swift */; };
@@ -36,6 +39,8 @@
 		FBE8AE720A36592B4C75B227 /* Shaders in Resources */ = {isa = PBXBuildFile; fileRef = 953F81D08B00229A2BB6B8BE /* Shaders */; };
 		97C1470F1CF9000082B4168C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000082B4168C /* Assets.xcassets */; };
 		991C71B70423D0CB846BAF6C /* TopShelfChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D0DB225C5FD5F802D648CC0 /* TopShelfChannel.swift */; };
+		A1B70C5E2F0D4E6B8C9A1203 /* TopShelfCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B70C5E2F0D4E6B8C9A1204 /* TopShelfCard.swift */; };
+		A1B70C5E2F0D4E6B8C9A1201 /* TopShelfStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B70C5E2F0D4E6B8C9A1202 /* TopShelfStore.swift */; };
 		9AEAD1A753938BD4A934D210 /* PlayerTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C96906304636AD16C64D1AC9 /* PlayerTypes.swift */; };
 		A0A9A43E975A45351F5BAC7A /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4AA2EEAB62F9513C16D8925F /* Foundation.framework */; };
 		A28B0984853CBF7759E55954 /* NowPlayingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A71870DB153929F6FDDC901 /* NowPlayingController.swift */; };
@@ -82,6 +87,7 @@
 
 /* Begin PBXFileReference section */
 		A33AF9064DD1EFFDE6FC13CE /* LambentClientUpscale.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentClientUpscale.swift; path = Lambent/LambentClientUpscale.swift; sourceTree = "<group>"; };
+		F12E5B8A25F1039AD5B20E73 /* LambentEnhancementPanel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentEnhancementPanel.swift; path = Lambent/LambentEnhancementPanel.swift; sourceTree = "<group>"; };
 		06981437AF8387C9BD61CC96 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		0BA87242020D32A77511E6D3 /* AetherPlayerWrapper.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AetherPlayerWrapper.swift; path = Aether/AetherPlayerWrapper.swift; sourceTree = "<group>"; };
 		147184DF7C5FC0873513C3FA /* SubtitleFontLocator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SubtitleFontLocator.swift; path = Aether/SubtitleFontLocator.swift; sourceTree = "<group>"; };
@@ -91,6 +97,8 @@
 		1EE89F1EA89993C2ABEC53B7 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		262ACA82479C66EBA778DB00 /* Runner.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		2D0DB225C5FD5F802D648CC0 /* TopShelfChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopShelfChannel.swift; sourceTree = "<group>"; };
+		A1B70C5E2F0D4E6B8C9A1204 /* TopShelfCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopShelfCard.swift; sourceTree = "<group>"; };
+		A1B70C5E2F0D4E6B8C9A1202 /* TopShelfStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopShelfStore.swift; sourceTree = "<group>"; };
 		3B3967151E833CAB004F5970 /* Flutter.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Flutter.framework; path = Flutter/Flutter.framework; sourceTree = "<group>"; };
 		4AA2EEAB62F9513C16D8925F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		5B3D4A2E4C583DF7B8CAE4BA /* AppleTvPreviewChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppleTvPreviewChannel.swift; sourceTree = "<group>"; };
@@ -136,6 +144,8 @@
 		0F1E2D3C4B5A69788796A5B4 /* LambentNeuralScaler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentNeuralScaler.swift; path = Lambent/LambentNeuralScaler.swift; sourceTree = "<group>"; };
 		1957573048FCCD9E13ABC0FE /* LambentHDRLift.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentHDRLift.swift; path = Lambent/LambentHDRLift.swift; sourceTree = "<group>"; };
 		C3F82A0D1BB35A93AB818318 /* LambentAutoHDR.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentAutoHDR.swift; path = Lambent/LambentAutoHDR.swift; sourceTree = "<group>"; };
+		309CC22F413E18E7BD79D82E /* LambentSpatialHDR.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentSpatialHDR.swift; path = Lambent/LambentSpatialHDR.swift; sourceTree = "<group>"; };
+		69E145008ABF45FA8889608D /* LambentDeepenBlacks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentDeepenBlacks.swift; path = Lambent/LambentDeepenBlacks.swift; sourceTree = "<group>"; };
 		F0BD358BD8ADA249714B0CC1 /* AssRenderer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AssRenderer.swift; path = Aether/AssRenderer.swift; sourceTree = "<group>"; };
 		F2A0477050CD294B7CB8C754 /* SubtitleOverlay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SubtitleOverlay.swift; path = Aether/SubtitleOverlay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -208,11 +218,14 @@
 				A3E7D10600000000000000C2 /* AetherVideoPlatformView.swift */,
 				F0BD358BD8ADA249714B0CC1 /* AssRenderer.swift */,
 				C3F82A0D1BB35A93AB818318 /* LambentAutoHDR.swift */,
+				309CC22F413E18E7BD79D82E /* LambentSpatialHDR.swift */,
+				69E145008ABF45FA8889608D /* LambentDeepenBlacks.swift */,
 				1957573048FCCD9E13ABC0FE /* LambentHDRLift.swift */,
 				613D30136DC6E2E5FBE41DDA /* LambentPrescaler.swift */,
 				0F1E2D3C4B5A69788796A5B4 /* LambentNeuralScaler.swift */,
 				596507BBC79F31BB7CFECFAC /* LambentLiftProcessor.swift */,
 				A33AF9064DD1EFFDE6FC13CE /* LambentClientUpscale.swift */,
+				F12E5B8A25F1039AD5B20E73 /* LambentEnhancementPanel.swift */,
 				DDC62E8B96B51BBBCBA1EC23 /* EngineTrustPolicy.swift */,
 				81BEA439F41D2A8701F2EC3E /* ClientIdentityStore.swift */,
 				1263D42B138D48499CB25F10 /* MoonfinURLSession.swift */,
@@ -268,6 +281,8 @@
 				66DD9E560EFC48A917ADF4E1 /* Playback */,
 				262ACA82479C66EBA778DB00 /* Runner.entitlements */,
 				2D0DB225C5FD5F802D648CC0 /* TopShelfChannel.swift */,
+				A1B70C5E2F0D4E6B8C9A1204 /* TopShelfCard.swift */,
+				A1B70C5E2F0D4E6B8C9A1202 /* TopShelfStore.swift */,
 				5B3D4A2E4C583DF7B8CAE4BA /* AppleTvPreviewChannel.swift */,
 				A0D05FC70CE4F8BD2EC3962C /* AppleTvSystemChannel.swift */,
 				5C0A11E57043E0B1A7E5D002 /* AppleTvStoreChannel.swift */,
@@ -537,6 +552,8 @@
 				97C146FB1CF9000082B4168C /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				991C71B70423D0CB846BAF6C /* TopShelfChannel.swift in Sources */,
+				A1B70C5E2F0D4E6B8C9A1203 /* TopShelfCard.swift in Sources */,
+				A1B70C5E2F0D4E6B8C9A1201 /* TopShelfStore.swift in Sources */,
 				86EBDA29EC9F3F8B48EC6A25 /* AppleTvPreviewChannel.swift in Sources */,
 				6E8429C73DFB8688BD40C60F /* AppleTvSystemChannel.swift in Sources */,
 				5C0A11E57043E0B1A7E5D001 /* AppleTvStoreChannel.swift in Sources */,
@@ -548,11 +565,14 @@
 				A3E7D10500000000000000C1 /* AetherVideoPlatformView.swift in Sources */,
 				76204B7FA09C5286ACA2FE6C /* AssRenderer.swift in Sources */,
 				AE6D89BBE542A843A359C534 /* LambentAutoHDR.swift in Sources */,
+				3386579AF0AF49C2BD5058EE /* LambentSpatialHDR.swift in Sources */,
+				875690BC14004CEBB2105FAA /* LambentDeepenBlacks.swift in Sources */,
 				8EF7595F88274A8643D6C9D7 /* LambentHDRLift.swift in Sources */,
 				78881C895CCFB1BC9086906F /* LambentPrescaler.swift in Sources */,
 				A1B2C3D4E5F60718293A4B5C /* LambentNeuralScaler.swift in Sources */,
 				3D00B478F423220BCE6A25AF /* LambentLiftProcessor.swift in Sources */,
 				16638F3C916615F7C9744D86 /* LambentClientUpscale.swift in Sources */,
+				6DE4F52DE4389B37C009B5A3 /* LambentEnhancementPanel.swift in Sources */,
 				6A5B8E29CBD0D987A4C5E44A /* EngineTrustPolicy.swift in Sources */,
 				583F601A53A8E8037B41AB76 /* ClientIdentityStore.swift in Sources */,
 				5DA743B4851DEB574E7EA6E6 /* MoonfinURLSession.swift in Sources */,

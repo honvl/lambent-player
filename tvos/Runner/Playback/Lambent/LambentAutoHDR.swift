@@ -16,8 +16,6 @@ import Metal
 ///
 /// The weights are in the bundle's `Shaders/autohdr` (tvos/scripts/copy_autohdr_weights.sh); without them there is no Auto HDR here.
 final class LambentAutoHDR: @unchecked Sendable {
-    private static let channels = [3, 16, 32, 64, 128, 128]
-    private static let thumbW = 240, thumbH = 135
     private static let bank = 16, tableSize = 33, grid = 65
 
     /// The bank's folder in the app's bundle.
@@ -26,42 +24,23 @@ final class LambentAutoHDR: @unchecked Sendable {
     /// The weights are in the bundle: this device can make Auto HDR.
     static var available: Bool {
         guard let directory else { return false }
-        return FileManager.default.fileExists(atPath: directory.appendingPathComponent("agcm.bin").path)
-            && FileManager.default.fileExists(atPath: directory.appendingPathComponent("agcm.json").path)
+        return LambentHDRWeights.exist(directory)
     }
 
     private let device: MTLDevice
-    private let meansPipeline, thumbPipeline, pool9Pipeline, blockPipeline, statsPipeline, foldPipeline, mixPipeline, fillPipeline:
-        MTLComputePipelineState
-    private let weights: MTLBuffer
-    private let offsets: [String: UInt32]
-    private let acts: [MTLBuffer]
-    private let statsBuffer, folded, mixed: MTLBuffer
-    private var scratch: MTLBuffer
+    private let condition: LambentCondition
+    private let foldPipeline, mixPipeline, fillPipeline: MTLComputePipelineState
+    private let folded, mixed: MTLBuffer
     /// The pictures' tables, in turn: a picture's lift may still be reading one while the next picture's is made.
     private var tables: [MTLTexture] = []
     private var nextTable = 0
 
     init?(device: MTLDevice, directory: URL? = LambentAutoHDR.directory) {
-        guard let directory,
-            let manifestData = try? Data(contentsOf: directory.appendingPathComponent("agcm.json")),
-            let manifest = (try? JSONSerialization.jsonObject(with: manifestData)) as? [String: Any],
-            let blob = try? Data(contentsOf: directory.appendingPathComponent("agcm.bin")),
-            manifest["format"] as? String == "lambent-agcm-1", manifest["network"] as? String == "lutg",
-            let arrays = manifest["arrays"] as? [String: [String: Any]]
-        else {
+        guard let directory, let file = LambentHDRWeights(directory, network: "lutg") else {
             NSLog("[LambentHDR] Auto HDR: no bank of tables in the bundle")
             return nil
         }
-        var offsets: [String: UInt32] = [:]
-        var defines = ""
-        for (name, entry) in arrays {
-            guard let offset = entry["offset"] as? Int, let shape = entry["shape"] as? [Int],
-                (offset + shape.reduce(1, *)) * 4 <= blob.count
-            else { return nil }
-            offsets[name] = UInt32(offset)
-            defines += "#define OFF_\(name.replacingOccurrences(of: ".", with: "_")) \(offset)u\n"
-        }
+        let arrays = file.arrays
         guard (arrays["tables"]?["shape"] as? [Int]) == [Self.bank, 3, Self.tableSize, Self.tableSize, Self.tableSize],
             (arrays["mix.weight"]?["shape"] as? [Int]) == [Self.bank, 32], (arrays["cond5.weight"]?["shape"] as? [Int]) == [32, 128]
         else {
@@ -69,46 +48,24 @@ final class LambentAutoHDR: @unchecked Sendable {
             return nil
         }
         self.device = device
-        self.offsets = offsets
         let library: MTLLibrary
-        do { library = try device.makeLibrary(source: defines + bankSource, options: nil) } catch {
+        do { library = try device.makeLibrary(source: file.defines + lambentConditionSource + "\n" + bankSource, options: nil) } catch {
             NSLog("[LambentHDR] Auto HDR: %@", "\(error)")
             return nil
         }
         func pipeline(_ name: String) -> MTLComputePipelineState? {
             library.makeFunction(name: name).flatMap { try? device.makeComputePipelineState(function: $0) }
         }
-        guard let means = pipeline("bank_means"), let thumb = pipeline("bank_thumb"), let pool9 = pipeline("bank_pool9"),
-            let block = pipeline("bank_block"), let stats = pipeline("bank_stats"), let fold = pipeline("bank_fold"),
-            let mix = pipeline("bank_mix"), let fill = pipeline("bank_table")
-        else { return nil }
-        (meansPipeline, thumbPipeline, pool9Pipeline, blockPipeline) = (means, thumb, pool9, block)
-        (statsPipeline, foldPipeline, mixPipeline, fillPipeline) = (stats, fold, mix, fill)
-
-        var most = 3 * Self.thumbW * Self.thumbH, ih = Self.thumbH, iw = Self.thumbW
-        for b in 0..<5 {
-            ih = (ih - 1) / 2 + 1
-            iw = (iw - 1) / 2 + 1
-            most = max(most, Self.channels[b + 1] * ih * iw)
-        }
         let cube = Self.tableSize * Self.tableSize * Self.tableSize
-        guard
-            let weightBuffer = blob.withUnsafeBytes({
-                device.makeBuffer(bytes: $0.baseAddress!, length: blob.count, options: .storageModeShared)
-            }),
-            let a0 = device.makeBuffer(length: most * 4, options: .storageModePrivate),
-            let a1 = device.makeBuffer(length: most * 4, options: .storageModePrivate),
-            let statsBuffer = device.makeBuffer(length: 128 * 8, options: .storageModePrivate),
+        guard let fold = pipeline("bank_fold"), let mix = pipeline("bank_mix"), let fill = pipeline("bank_table"),
+            let condition = LambentCondition(device: device, library: library, file: file),
             let folded = device.makeBuffer(length: 4 * 16, options: .storageModePrivate),
-            let mixed = device.makeBuffer(length: cube * 16, options: .storageModePrivate),
-            let scratch = device.makeBuffer(length: most * 4, options: .storageModePrivate)
+            let mixed = device.makeBuffer(length: cube * 16, options: .storageModePrivate)
         else { return nil }
-        weights = weightBuffer
-        acts = [a0, a1]
-        self.statsBuffer = statsBuffer
+        self.condition = condition
+        (foldPipeline, mixPipeline, fillPipeline) = (fold, mix, fill)
         self.folded = folded
         self.mixed = mixed
-        self.scratch = scratch
         let descriptor = MTLTextureDescriptor()
         descriptor.textureType = .type3D
         descriptor.pixelFormat = .rgba16Float
@@ -130,34 +87,135 @@ final class LambentAutoHDR: @unchecked Sendable {
         encoder.label = "Auto HDR table"
         let table = tables[nextTable]
         nextTable = (nextTable + 1) % tables.count
-        let (tw, th) = (Self.thumbW, Self.thumbH)
-        var p = BankParams(
-            w: UInt32(w), h: UInt32(h), tw: UInt32(tw), th: UInt32(th), kr: matrix.kr, kb: matrix.kb,
-            codeScale: tenBit ? 65535.0 / 64.0 : 1020)
-        p.iw = UInt32((w + 7) / 8)
-        p.ih = UInt32((h + 7) / 8)
-        let means = 3 * Int(p.iw) * Int(p.ih) * 4
-        if scratch.length < means, let larger = device.makeBuffer(length: means, options: .storageModePrivate) { scratch = larger }
-        guard scratch.length >= means else {
+        var p = LambentBankParams(w: w, h: h, matrix: matrix, codeScale: tenBit ? 65535.0 / 64.0 : 1020)
+        guard condition.encodeThumbnail(encoder, &p, luma: luma, chroma: chroma) else {
             encoder.endEncoding()
             return nil
         }
-        func grid(_ pipeline: MTLComputePipelineState, _ w: Int, _ h: Int, _ depth: Int = 1,
-                  _ group: MTLSize = MTLSize(width: 8, height: 8, depth: 1)) {
-            encoder.setComputePipelineState(pipeline)
-            encoder.setBytes(&p, length: MemoryLayout<BankParams>.stride, index: 0)
-            encoder.dispatchThreads(MTLSize(width: w, height: h, depth: depth), threadsPerThreadgroup: group)
-        }
-        encoder.setTextures([luma, chroma], range: 0..<2)
-        encoder.setBuffer(weights, offset: 0, index: 4)
-        encoder.setBuffer(statsBuffer, offset: 0, index: 3)
+        condition.encodeBlocks(encoder, &p)
         encoder.setBuffer(folded, offset: 0, index: 5)
         encoder.setBuffer(mixed, offset: 0, index: 6)
+        let wide = MTLSize(width: 256, height: 1, depth: 1)
+        encoder.setComputePipelineState(foldPipeline)
+        encoder.setBytes(&p, length: MemoryLayout<LambentBankParams>.stride, index: 0)
+        encoder.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: wide)
+        let cube = Self.tableSize * Self.tableSize * Self.tableSize
+        encoder.setComputePipelineState(mixPipeline)
+        encoder.dispatchThreadgroups(MTLSize(width: (cube + 255) / 256, height: 1, depth: 1), threadsPerThreadgroup: wide)
+        encoder.setComputePipelineState(fillPipeline)
+        encoder.setTexture(table, index: 2)
+        encoder.dispatchThreads(
+            MTLSize(width: Self.grid, height: Self.grid, depth: Self.grid), threadsPerThreadgroup: MTLSize(width: 4, height: 4, depth: 4))
+        encoder.endEncoding()
+        return table
+    }
+}
+
+/// The weights of one of Auto HDR's networks (Lambent's companion/shaders/agcm/export.py: agcm.json, agcm.bin), read from its folder.
+struct LambentHDRWeights {
+    let arrays: [String: [String: Any]]
+    let blob: Data
+    /// Each array's place in the blob, in floats, and the same as the kernels' OFF_<array> defines.
+    let offsets: [String: UInt32]
+    let defines: String
+
+    /// The files are there.
+    static func exist(_ directory: URL) -> Bool {
+        ["agcm.bin", "agcm.json"].allSatisfy { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
+    }
+
+    init?(_ directory: URL, network: String) {
+        guard let manifestData = try? Data(contentsOf: directory.appendingPathComponent("agcm.json")),
+            let manifest = (try? JSONSerialization.jsonObject(with: manifestData)) as? [String: Any],
+            let blob = try? Data(contentsOf: directory.appendingPathComponent("agcm.bin")),
+            manifest["format"] as? String == "lambent-agcm-1", manifest["network"] as? String == network,
+            let arrays = manifest["arrays"] as? [String: [String: Any]]
+        else { return nil }
+        var offsets: [String: UInt32] = [:]
+        var defines = ""
+        for (name, entry) in arrays.sorted(by: { $0.key < $1.key }) {  // sorted: the same source each time, so Metal's cache finds it
+            guard let offset = entry["offset"] as? Int, let shape = entry["shape"] as? [Int],
+                (offset + shape.reduce(1, *)) * 4 <= blob.count
+            else { return nil }
+            offsets[name] = UInt32(offset)
+            defines += "#define OFF_\(name.replacingOccurrences(of: ".", with: "_")) \(offset)u\n"
+        }
+        (self.arrays, self.blob, self.offsets, self.defines) = (arrays, blob, offsets, defines)
+    }
+}
+
+/// What both of Auto HDR's networks start with: the picture's thumbnail, and HDRTVNet's condition CNN over it.
+final class LambentCondition {
+    static let thumbW = 240, thumbH = 135
+    private static let channels = [3, 16, 32, 64, 128, 128]
+    private let device: MTLDevice
+    private let meansPipeline, thumbPipeline, pool9Pipeline, blockPipeline, statsPipeline: MTLComputePipelineState
+    let weights: MTLBuffer
+    let offsets: [String: UInt32]
+    /// `acts[0]` holds the thumbnail between `encodeThumbnail` and `encodeBlocks`; the rest is free for the caller there.
+    let acts: [MTLBuffer]
+    private(set) var scratch: MTLBuffer
+    private let statsBuffer: MTLBuffer
+
+    /// `library`: built with `lambentConditionSource`.
+    init?(device: MTLDevice, library: MTLLibrary, file: LambentHDRWeights) {
+        func pipeline(_ name: String) -> MTLComputePipelineState? {
+            library.makeFunction(name: name).flatMap { try? device.makeComputePipelineState(function: $0) }
+        }
+        var most = 3 * Self.thumbW * Self.thumbH, ih = Self.thumbH, iw = Self.thumbW
+        for b in 0..<5 {
+            ih = (ih - 1) / 2 + 1
+            iw = (iw - 1) / 2 + 1
+            most = max(most, Self.channels[b + 1] * ih * iw)
+        }
+        guard let means = pipeline("bank_means"), let thumb = pipeline("bank_thumb"), let pool9 = pipeline("bank_pool9"),
+            let block = pipeline("bank_block"), let stats = pipeline("bank_stats"),
+            let weights = file.blob.withUnsafeBytes({
+                device.makeBuffer(bytes: $0.baseAddress!, length: file.blob.count, options: .storageModeShared)
+            }),
+            let a0 = device.makeBuffer(length: most * 4, options: .storageModePrivate),
+            let a1 = device.makeBuffer(length: most * 4, options: .storageModePrivate),
+            let statsBuffer = device.makeBuffer(length: 128 * 8, options: .storageModePrivate),
+            let scratch = device.makeBuffer(length: most * 4, options: .storageModePrivate)
+        else { return nil }
+        self.device = device
+        (meansPipeline, thumbPipeline, pool9Pipeline, blockPipeline, statsPipeline) = (means, thumb, pool9, block, stats)
+        self.weights = weights
+        offsets = file.offsets
+        acts = [a0, a1]
+        self.statsBuffer = statsBuffer
+        self.scratch = scratch
+    }
+
+    static func grid(
+        _ encoder: MTLComputeCommandEncoder, _ p: inout LambentBankParams, _ pipeline: MTLComputePipelineState, _ w: Int, _ h: Int,
+        _ depth: Int = 1, _ group: MTLSize = MTLSize(width: 8, height: 8, depth: 1)
+    ) {
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(&p, length: MemoryLayout<LambentBankParams>.stride, index: 0)
+        encoder.dispatchThreads(MTLSize(width: w, height: h, depth: depth), threadsPerThreadgroup: group)
+    }
+
+    /// The thumbnail of the picture (its planes, `p`'s size and matrix) into `acts[0]`. Leaves the weights bound at 4.
+    func encodeThumbnail(_ encoder: MTLComputeCommandEncoder, _ p: inout LambentBankParams, luma: MTLTexture, chroma: MTLTexture) -> Bool {
+        p.iw = (p.w + 7) / 8
+        p.ih = (p.h + 7) / 8
+        let means = 3 * Int(p.iw) * Int(p.ih) * 4
+        if scratch.length < means, let larger = device.makeBuffer(length: means, options: .storageModePrivate) { scratch = larger }
+        guard scratch.length >= means else { return false }
+        encoder.setTextures([luma, chroma], range: 0..<2)
+        encoder.setBuffer(weights, offset: 0, index: 4)
         encoder.setBuffer(scratch, offset: 0, index: 1)
         encoder.setBuffer(acts[0], offset: 0, index: 2)
-        grid(meansPipeline, Int(p.iw), Int(p.ih))
-        grid(thumbPipeline, tw, th, 1, MTLSize(width: 16, height: 16, depth: 1))
-        var ih = th, iw = tw, at = 0
+        Self.grid(encoder, &p, meansPipeline, Int(p.iw), Int(p.ih))
+        Self.grid(encoder, &p, thumbPipeline, Self.thumbW, Self.thumbH, 1, MTLSize(width: 16, height: 16, depth: 1))
+        return true
+    }
+
+    /// The condition CNN over the thumbnail in `acts[0]`. Leaves its last block's output bound at 1, its size in `p.oh` and `p.ow`.
+    func encodeBlocks(_ encoder: MTLComputeCommandEncoder, _ p: inout LambentBankParams) {
+        encoder.setBuffer(statsBuffer, offset: 0, index: 3)
+        var ih = Self.thumbH, iw = Self.thumbW, at = 0
         for block in 0..<5 {
             p.ci = UInt32(Self.channels[block])
             p.co = UInt32(Self.channels[block + 1])
@@ -172,13 +230,13 @@ final class LambentAutoHDR: @unchecked Sendable {
             p.offBeta = block > 0 ? offsets["norm\(block - 1).bias"] ?? 0 : 0
             encoder.setBuffer(acts[at], offset: 0, index: 1)
             encoder.setBuffer(scratch, offset: 0, index: 2)
-            grid(pool9Pipeline, Int(p.ow), Int(p.oh), Int(p.ci))
+            Self.grid(encoder, &p, pool9Pipeline, Int(p.ow), Int(p.oh), Int(p.ci))
             encoder.setBuffer(scratch, offset: 0, index: 1)
             encoder.setBuffer(acts[1 - at], offset: 0, index: 2)
-            grid(blockPipeline, Int(p.ow), Int(p.oh), Int(p.co))
+            Self.grid(encoder, &p, blockPipeline, Int(p.ow), Int(p.oh), Int(p.co))
             if block < 4 {
                 encoder.setComputePipelineState(statsPipeline)
-                encoder.setBytes(&p, length: MemoryLayout<BankParams>.stride, index: 0)
+                encoder.setBytes(&p, length: MemoryLayout<LambentBankParams>.stride, index: 0)
                 encoder.dispatchThreadgroups(
                     MTLSize(width: Int(p.co), height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
             }
@@ -187,40 +245,29 @@ final class LambentAutoHDR: @unchecked Sendable {
             at = 1 - at
         }
         encoder.setBuffer(acts[at], offset: 0, index: 1)
-        let wide = MTLSize(width: 256, height: 1, depth: 1)
-        encoder.setComputePipelineState(foldPipeline)
-        encoder.setBytes(&p, length: MemoryLayout<BankParams>.stride, index: 0)
-        encoder.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: wide)
-        let cube = Self.tableSize * Self.tableSize * Self.tableSize
-        encoder.setComputePipelineState(mixPipeline)
-        encoder.dispatchThreadgroups(MTLSize(width: (cube + 255) / 256, height: 1, depth: 1), threadsPerThreadgroup: wide)
-        encoder.setComputePipelineState(fillPipeline)
-        encoder.setTexture(table, index: 2)
-        encoder.dispatchThreads(
-            MTLSize(width: Self.grid, height: Self.grid, depth: Self.grid), threadsPerThreadgroup: MTLSize(width: 4, height: 4, depth: 4))
-        encoder.endEncoding()
-        return table
     }
 }
 
-private struct BankParams {
+struct LambentBankParams {
     var ox: UInt32 = 0, oy: UInt32 = 0, w: UInt32, h: UInt32
-    var tw: UInt32, th: UInt32
+    var tw = UInt32(LambentCondition.thumbW), th = UInt32(LambentCondition.thumbH)
     var ci: UInt32 = 0, co: UInt32 = 0
     var ih: UInt32 = 0, iw: UInt32 = 0, oh: UInt32 = 0, ow: UInt32 = 0
     var offW: UInt32 = 0, offB: UInt32 = 0, offG: UInt32 = 0, offBeta: UInt32 = 0
     var normIn: UInt32 = 0
     var kr: Float, kb: Float
     var codeScale: Float
+    // LambentSpatialHDR's: the U-Net's input (or the weight maps) size, a 2 x 2 average after a layer, its kernel's size.
+    var lw: UInt32 = 0, lh: UInt32 = 0, pool: UInt32 = 0, ks: UInt32 = 0
 
-    init(w: UInt32, h: UInt32, tw: UInt32, th: UInt32, kr: Float, kb: Float, codeScale: Float) {
-        (self.w, self.h, self.tw, self.th, self.kr, self.kb, self.codeScale) = (w, h, tw, th, kr, kb, codeScale)
+    init(w: Int, h: Int, matrix: LambentYCbCr, codeScale: Float) {
+        (self.w, self.h, kr, kb, self.codeScale) = (UInt32(w), UInt32(h), matrix.kr, matrix.kb, codeScale)
     }
 }
 
 // The Vision Pro's (ViewerRender HDRLift.swift) bank kernels, reading the whole picture's planes. The weight arrays' offsets in floats
-// (agcm.json) are prepended as OFF_<array> defines.
-private let bankSource = """
+// (agcm.json) are prepended as OFF_<array> defines. `lambentConditionSource`: what both of Auto HDR's networks start with.
+let lambentConditionSource = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -233,6 +280,7 @@ private let bankSource = """
         uint norm_in;
         float kr, kb;
         float codeScale;
+        uint lw, lh, pool, ks;
     };
 
     inline float3 pq(float3 nits) {
@@ -341,7 +389,9 @@ private let bankSource = """
         }
         if (t == 0) stats[c] = float2(mean, rsqrt(red[0] / float(n) + 1e-5));
     }
+    """
 
+private let bankSource = """
     kernel void bank_fold(device const float* src [[buffer(1)]], device const float* wts [[buffer(4)]], device float4* folded [[buffer(5)]],
                           constant Bank& p [[buffer(0)]], uint t [[thread_position_in_threadgroup]]) {
         threadgroup float cond[32], mixed[16];

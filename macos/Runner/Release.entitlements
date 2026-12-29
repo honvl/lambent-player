@@ -6,6 +6,10 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- The Lambent Server tunnel (lib/remote/remote_access_native.dart) binds a UDP socket and listens on loopback for the player;
+	     without this the App Sandbox refuses both and the app can join no Lambent Server. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<key>com.apple.security.files.bookmarks.app-scope</key>

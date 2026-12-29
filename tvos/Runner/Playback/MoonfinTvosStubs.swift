@@ -63,6 +63,16 @@ enum VideoCapabilityDetector {
         return activeScreen().traitCollection.displayGamut == .P3
     }
 
+    /// Whether the television takes Dolby Vision, for the PC's stream and the
+    /// panel. `deviceProfileCapabilities` says what plays, and Dolby Vision
+    /// plays on an HDR10 television too, as HDR10. Nil when no mode is
+    /// reported: an SDR television, or tvOS still holding the answer back as
+    /// the app comes to the foreground, which must not read as a no.
+    static func displayTakesDolbyVision() -> Bool? {
+        let modes = AVPlayer.availableHDRModes
+        return modes.isEmpty ? nil : modes.contains(.dolbyVision)
+    }
+
     static func deviceProfileCapabilities() -> [String: Any] {
         let is4K: Bool
         let hdr10Gen: Bool

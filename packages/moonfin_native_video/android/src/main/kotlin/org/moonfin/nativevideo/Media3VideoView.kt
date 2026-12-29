@@ -3706,7 +3706,7 @@ class Media3VideoView(
         releaseAutoHdr()
         autoHdrActive = decideAutoHdr(url, args["videoRangeType"]?.toString(), args["lambentLift"] as? Boolean ?: false)
         applyDeviceUpscale(url, args["videoRangeType"]?.toString())
-        startAutoHdr()
+        startAutoHdr(url)
         audioOffloadRetryAttemptedForCurrentSource = false
         stereoDownmixRetryAttemptedForCurrentSource = false
         tunnelingRetryAttemptedForCurrentSource = false
@@ -5943,7 +5943,7 @@ class Media3VideoView(
     }
 
     /** The picture through the renderer into the SurfaceView, as fp16 BT.2020 PQ at the screen's size; else the SurfaceView as always. */
-    private fun startAutoHdr() {
+    private fun startAutoHdr(url: String) {
         val surfaceView = videoView as? SurfaceView
         if (!autoHdrActive || surfaceView == null) {
             autoHdrActive = false
@@ -5955,7 +5955,9 @@ class Media3VideoView(
             }
             return
         }
-        val renderer = LambentAutoHdrRenderer.create(context, sourceVideoWidthHint, sourceVideoHeightHint, autoHdrRavu)
+        val renderer = LambentAutoHdrRenderer.create(
+            context, sourceVideoWidthHint, sourceVideoHeightHint, autoHdrRavu, LambentAutoHdrPolicy.deepensBlacks(url),
+        )
         if (renderer == null) {
             AndroidLog.w(LambentAutoHdrRenderer.TAG, "renderer could not start; playing directly")
             autoHdrActive = false

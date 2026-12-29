@@ -72,8 +72,13 @@ class LambentEnhancement {
   static const none = LambentEnhancement();
 
   /// HDR the viewer turns on brings Dolby Vision with it (the owner's choice,
-  /// 2026-11-08). Off in a browser, which has no Dolby Vision.
-  static bool dolbyVisionWithHdr = true;
+  /// 2026-11-08). Off in a browser and on a television without it. A function,
+  /// since the television can change while the app runs.
+  static bool Function() dolbyVisionWithHdr = () => true;
+
+  /// Whether this screen can only show SDR, which nothing the viewer or the
+  /// server chose may override: an HDR stream would not play on it.
+  static bool Function() sdrOnly = () => false;
 
   /// The viewer's choices for this session. Null fields leave the server's own
   /// offer alone.
@@ -168,11 +173,14 @@ class LambentEnhancement {
     String url, {
     required int? upscale,
     required bool lift,
+    bool deepenBlacks = false,
   }) {
     final steps = [
       if (upscale != null) '$clientUpscaleKey=$upscale',
       if (lift) '$clientLiftKey=1',
     ];
+    // On top of a step: a device with none shows the file as it is.
+    if (steps.isNotEmpty && deepenBlacks) steps.add('$clientBlacksKey=1');
     if (steps.isEmpty) return url;
     return '$url${url.contains('?') ? '&' : '?'}${steps.join('&')}';
   }
@@ -210,6 +218,19 @@ class LambentEnhancement {
   }
 
   static const clientLiftKey = 'chdr';
+
+  /// Deepen blacks for this device's own picture (LambentDeepenBlacks.swift).
+  /// Not `blacks`, which names the PC's own work on an enhanced stream.
+  static const clientBlacksKey = 'cblk';
+
+  /// Whether a picture made on this device has its blacks deepened, as the
+  /// PC's does: the viewer's choice in the player, else this screen's setting,
+  /// else on, which is Lambent Server's default. PlaybackInfo does not name the
+  /// server's own setting for a direct play.
+  static bool get deviceDeepensBlacks =>
+      overrides.deepenBlacks ??
+      screenDefaults()['DeepenBlacks'] as bool? ??
+      true;
 
   /// The PC makes in-between frames for this stream (`fi=1`, or `fi=2` when the
   /// viewer insisted): it plays faster than the source ([interpolationFactor]),
@@ -275,10 +296,12 @@ class LambentEnhancement {
   }
 
   /// [url] with [overrides] written over its query, when it is an enhanced
-  /// stream, and compare forced on under [compareOnly]. Anything else comes
-  /// back untouched.
+  /// stream, compare forced on under [compareOnly] and HDR off under
+  /// [sdrOnly]. Anything else comes back untouched.
   static String applyOverrides(String url) {
-    if (!isEnhancedUrl(url) || (overrides == none && !compareOnly)) return url;
+    if (!isEnhancedUrl(url) || (overrides == none && !compareOnly && !sdrOnly())) {
+      return url;
+    }
     final uri = Uri.parse(url);
     final query = Map<String, String>.of(uri.queryParameters);
     final o = overrides;
@@ -288,6 +311,7 @@ class LambentEnhancement {
 
     number('q', o.quality, qualityRange);
     if (o.hdr != null) query['hdr'] = o.hdr! ? '1' : '0';
+    if (sdrOnly() && query.containsKey('hdr')) query['hdr'] = '0';
     if (o.deepenBlacks != null) query['blacks'] = o.deepenBlacks! ? '1' : '0';
     number('sat', o.saturation, saturationRange);
     number('con', o.contrast, contrastRange);
@@ -304,7 +328,7 @@ class LambentEnhancement {
     // Dolby Vision rides on HDR, so it is off whenever HDR is, and on with HDR
     // the viewer turned on over a stream the server offered without it.
     final hdrOn = (query['hdr'] ?? '0') == '1';
-    final turnedOn = dolbyVisionWithHdr && hdrOn && uri.queryParameters['hdr'] != '1';
+    final turnedOn = dolbyVisionWithHdr() && hdrOn && uri.queryParameters['hdr'] != '1';
     if (o.dolbyVision != null || query.containsKey('dv')) {
       query['dv'] = hdrOn && (o.dolbyVision ?? (turnedOn || query['dv'] == '1')) ? '1' : '0';
     }

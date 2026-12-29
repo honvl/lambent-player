@@ -2919,6 +2919,18 @@ class PlaybackManager implements AudioOwnable {
       return;
     }
 
+    // The television's output is SDR and the player refused the enhanced HDR
+    // stream for it. The backend has noted that, so the same plan asked for
+    // again comes back in SDR.
+    if (kind == 'hdr_refused') {
+      if (resolution == null || _isOfflinePlayback || _streamRecoveryInFlight) {
+        return;
+      }
+      _suppressNextGenericBackendError = true;
+      await recoverViaTranscode(reason: 'hdr-refused', forceTranscode: false);
+      return;
+    }
+
     // Container/source error (e.g. brand-less MP4 that no extractor could
     // read) or a video codec or profile the engine can't play (e.g. a DV
     // profile it can't route). Only suppress the trailing generic error event

@@ -30,8 +30,8 @@ import java.util.concurrent.TimeUnit
  * Lambent Auto HDR on an Android TV (the Apple players' LambentHDRLift): an SDR title made HDR10 here by the bank of sixteen tables
  * ([LambentAutoHdrBank]). Where the device's step asks for it ([LambentAutoHdrPolicy.asked]) and the screensaver-time benchmark says
  * this device keeps up ([LambentAutoHdrBench]), ExoPlayer decodes into this renderer's SurfaceTexture instead of the SurfaceView, and the
- * renderer draws each picture through its table, scaled to the surface (bilinear), into the SurfaceView's surface as fp16 BT.2020 PQ with
- * HDR10 metadata, at the time ExoPlayer released it. Media3's own video effects can't: their HDR path needs EXT_YUV_target, which a
+ * renderer draws each picture (its raised blacks deepened first where the step asks, [LambentDeepenBlacks]) through its table, scaled to
+ * the surface (bilinear), into the SurfaceView's surface as fp16 BT.2020 PQ with HDR10 metadata, at the time ExoPlayer released it. Media3's own video effects can't: their HDR path needs EXT_YUV_target, which a
  * Shield doesn't have (2026-11-01, Lambent's companion/spikes/android-hdr-probe). The Shield then switches its HDMI output to HDR10 and
  * sends the metadata (1000 nits peak, 400 average). Dolby Vision is not possible from an app's own picture; titles that are already HDR
  * or Dolby Vision never come here.
@@ -40,6 +40,7 @@ internal class LambentAutoHdrRenderer private constructor(
     private val context: Context,
     /** RAVU-lite's luma under the picture's chroma as it is scaled (RavuLite in LambentUpscale.kt); else bilinear. */
     private val useRavu: Boolean,
+    private val deepenBlacks: Boolean,
 ) : SurfaceTexture.OnFrameAvailableListener {
     private val thread = HandlerThread("LambentAutoHdr", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val gl = Handler(thread.looper)
@@ -56,6 +57,7 @@ internal class LambentAutoHdrRenderer private constructor(
     private var finalProg = 0
     private var vertexArray = 0
     private var ravu: RavuLite? = null
+    private var blacks: LambentDeepenBlacks? = null
     // The decoded picture copied once, at its own size, rows bottom-up: what the bank, RAVU-lite and the last pass read.
     private var srcTex = 0
     private var srcFbo = 0
@@ -122,6 +124,7 @@ internal class LambentAutoHdrRenderer private constructor(
                 destroyWindow()
                 bank?.release()
                 ravu?.release()
+                blacks?.release()
                 for (p in intArrayOf(copyProg, finalProg)) if (p != 0) GLES30.glDeleteProgram(p)
                 if (vertexArray != 0) GLES30.glDeleteVertexArrays(1, intArrayOf(vertexArray), 0)
                 if (srcTex != 0) GLES30.glDeleteTextures(1, intArrayOf(srcTex), 0)
@@ -148,6 +151,7 @@ internal class LambentAutoHdrRenderer private constructor(
         finalProg = LambentAutoHdrBank.program(LambentUpscaleEffect.VERTEX, FINAL_FS)
         vertexArray = IntArray(1).also { GLES30.glGenVertexArrays(1, it, 0) }[0]
         if (useRavu) ravu = RavuLite(context)
+        if (deepenBlacks) blacks = LambentDeepenBlacks()
         val t = IntArray(1)
         GLES30.glGenTextures(1, t, 0)
         oes = t[0]
@@ -252,6 +256,7 @@ internal class LambentAutoHdrRenderer private constructor(
         val sw = sourceWidth
         val sh = sourceHeight
         ensureSource(sw, sh)
+        blacks?.measure(oes, stm, quad, sw, sh, texture.timestamp)
         tableTimer.time {
             // The decoder's picture into the source texture (its transform applied once), then this picture's table from it.
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, srcFbo)
@@ -261,6 +266,7 @@ internal class LambentAutoHdrRenderer private constructor(
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oes)
             GLES30.glUniform1i(GLES30.glGetUniformLocation(copyProg, "tex"), 0)
             GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(copyProg, "st"), 1, false, stm, 0)
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(copyProg, "shadows"), blacks?.black?.lift ?: 0f, LambentBlackFloor.KNEE)
             val pos = GLES30.glGetAttribLocation(copyProg, "pos")
             GLES30.glEnableVertexAttribArray(pos)
             GLES30.glVertexAttribPointer(pos, 2, GLES30.GL_FLOAT, false, 0, quad)
@@ -303,9 +309,10 @@ internal class LambentAutoHdrRenderer private constructor(
             Log.i(
                 TAG,
                 String.format(
-                    "%.2f pictures in, %.2f drawn a second (%d found without a callback), %dx%d -> %dx%d, window %b, table %s, lift %s",
+                    "%.2f pictures in, %.2f drawn a second (%d found without a callback), %dx%d -> %dx%d, window %b, table %s, lift %s%s",
                     arrivedInWindow / secs, frames / secs, unannounced, sourceWidth, sourceHeight, outW, outH, window != EGL14.EGL_NO_SURFACE,
                     tableTimer.take(), liftTimer.take(),
+                    blacks?.black?.let { String.format(", black floor %.3f bent %.3f", it.floor, it.lift) } ?: "",
                 ),
             )
             frames = 0
@@ -330,8 +337,10 @@ internal class LambentAutoHdrRenderer private constructor(
         private const val POLL_MS = 20L
 
         /** A renderer ready for ExoPlayer's pictures, or null where this device can't (no PQ surfaces, no fp16 window, no weights). */
-        fun create(context: Context, sourceWidth: Int, sourceHeight: Int, useRavu: Boolean): LambentAutoHdrRenderer? {
-            val r = LambentAutoHdrRenderer(context.applicationContext, useRavu)
+        fun create(
+            context: Context, sourceWidth: Int, sourceHeight: Int, useRavu: Boolean, deepenBlacks: Boolean,
+        ): LambentAutoHdrRenderer? {
+            val r = LambentAutoHdrRenderer(context.applicationContext, useRavu, deepenBlacks)
             if (sourceWidth > 0 && sourceHeight > 0) { r.sourceWidth = sourceWidth; r.sourceHeight = sourceHeight }
             var ok = false
             val done = CountDownLatch(1)
@@ -346,9 +355,9 @@ internal class LambentAutoHdrRenderer private constructor(
             return r
         }
 
-        private const val COPY_FS = "#version 300 es\n#extension GL_OES_EGL_image_external_essl3 : require\nprecision highp float;\n" +
-            "uniform samplerExternalOES tex; in vec2 uv; out vec4 color;\n" +
-            "void main() { color = vec4(clamp(texture(tex, uv).rgb, 0.0, 1.0), 1.0); }\n"
+        internal const val COPY_FS = "#version 300 es\n#extension GL_OES_EGL_image_external_essl3 : require\nprecision highp float;\n" +
+            "uniform samplerExternalOES tex; in vec2 uv; out vec4 color;\n" + LambentDeepenBlacks.BEND +
+            "void main() { color = vec4(deepened(clamp(texture(tex, uv).rgb, 0.0, 1.0)), 1.0); }\n"
 
         /**
          * The last pass, to the surface's size: the source scaled (bilinear), RAVU-lite's doubled luma put under its chroma where
@@ -644,12 +653,19 @@ internal object LambentAutoHdrPolicy {
     private val directPath = Regex("/Videos/[^/]+/stream(\\.\\w+)?$")
 
     /** The device's step asks for Auto HDR: `chdr=1` from Lambent Server (paid), or the player's own licence (`lambentLift`). */
-    fun asked(url: String, lambentLift: Boolean): Boolean {
-        if (lambentLift) return true
+    fun asked(url: String, lambentLift: Boolean): Boolean = lambentLift || step(url, "chdr")
+
+    /**
+     * The device's step asks for Deepen blacks too: `cblk=1`, which Flutter puts on a direct play beside `cup` and `chdr`. An enhanced
+     * stream's own `blacks=1` is the PC's work, already done.
+     */
+    fun deepensBlacks(url: String): Boolean = step(url, "cblk")
+
+    private fun step(url: String, key: String): Boolean {
         val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return false
         val path = uri.path ?: return false
         if (!path.contains("/v1/enhanced/") && !directPath.containsMatchIn(path)) return false
-        return runCatching { uri.getQueryParameters("chdr").lastOrNull()?.trim() == "1" }.getOrDefault(false)
+        return runCatching { uri.getQueryParameters(key).lastOrNull()?.trim() == "1" }.getOrDefault(false)
     }
 
     /** The television takes HDR10 (its EDID, whatever mode the box is in now). */

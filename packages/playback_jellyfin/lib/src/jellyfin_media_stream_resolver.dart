@@ -436,6 +436,7 @@ class JellyfinMediaStreamResolver implements MediaStreamResolver {
             _client.playbackApi.getStreamUrl(itemId, mediaSourceId: source.id, liveStreamId: source.liveStreamId),
             upscale: source.lambentDeviceUpscale,
             lift: source.lambentDeviceLift,
+            deepenBlacks: LambentEnhancement.deviceDeepensBlacks,
           ),
           StreamPlayMethod.directPlay,
         );

@@ -168,6 +168,8 @@ final class LambentNeuralScaler {
     private let queue: MTLCommandQueue
     private let packPipeline: MTLComputePipelineState
     private let finishPipeline: MTLComputePipelineState, finishOutPipeline: MTLComputePipelineState
+    /// `finish_out` through salutu; nil where it does not run.
+    private let finishOutSpatialPipeline: MTLComputePipelineState?
     private let model: MLModel
 
     /// One picture's buffers. Three, for the player's three stages (LambentHDRLift.swift): the GPU packs picture N + 2 while the
@@ -234,10 +236,16 @@ final class LambentNeuralScaler {
         self.device = device
         self.queue = queue
         self.network = network
-        let library = try device.makeLibrary(source: neuralSource, options: nil)
+        let library = try device.makeLibrary(source: lambentLiftSource + "\n" + neuralSource, options: nil)
         packPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "pack")!)
         finishPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "finish")!)
         finishOutPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "finish_out")!)
+        if LambentSpatialHDR.available(device) {
+            let spatial = try device.makeLibrary(source: "#define SALUTU 1\n" + lambentLiftSource + "\n" + neuralSource, options: nil)
+            finishOutSpatialPipeline = try device.makeComputePipelineState(function: spatial.makeFunction(name: "finish_out")!)
+        } else {
+            finishOutSpatialPipeline = nil
+        }
         let config = MLModelConfiguration()
         // The Neural Engine: the GPU stays free for decoding, the lift and the last pass.
         config.computeUnits = .cpuAndNeuralEngine
@@ -333,16 +341,20 @@ final class LambentNeuralScaler {
     }
 
     /// `encodeFinish` and the processor's last pass in one, for an output exactly twice the picture: straight into the output's P010
-    /// planes (`outY` r16Unorm, `outC` rg16Unorm), PQ through the picture's Auto HDR table `lut` when `hdr`, else the picture's own SDR
-    /// Y'CbCr. With `hdr` each output pixel goes through the table as its own R'G'B' (the network's 4:4:4), and chroma is taken once,
+    /// planes (`outY` r16Unorm, `outC` rg16Unorm), PQ through `lift` when `hdr`, else the picture's own SDR
+    /// Y'CbCr. With `hdr` each output pixel goes through the lift as its own R'G'B' (the network's 4:4:4), and chroma is taken once,
     /// from the lifted pixels.
     func encodeFinishOut(
-        _ slot: Slot, _ buffer: MTLCommandBuffer, outY: MTLTexture, outC: MTLTexture, lut: MTLTexture, hdr: Bool
+        _ slot: Slot, _ buffer: MTLCommandBuffer, outY: MTLTexture, outC: MTLTexture, lift: LambentLift, hdr: Bool
     ) -> Bool {
-        guard let base = slot.base, let encoder = buffer.makeComputeCommandEncoder() else { return false }
+        let spatial = hdr && lift.isSpatial
+        guard let base = slot.base, let pipeline = spatial ? finishOutSpatialPipeline : finishOutPipeline,
+            let encoder = buffer.makeComputeCommandEncoder()
+        else { return false }
         var params = params(base.width, base.height, slot.colour, hdr: hdr, sited: true)
-        encoder.setComputePipelineState(finishOutPipeline)
-        encoder.setTextures([base, outY, outC, lut], range: 0..<4)
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTextures([base, outY, outC], range: 0..<3)
+        lift.bind(encoder)
         encoder.setBuffer(slot.output, offset: 0, index: 0)
         encoder.setBytes(&params, length: MemoryLayout<NeuralParams>.size, index: 1)
         encoder.dispatchThreads(
@@ -369,9 +381,6 @@ private struct NeuralParams {
 // The Mac enhancer's `pack` and `finish` (NeuralScaler.swift), in the picture's own matrix; `finish` writes Y' and chroma at once (one
 // thread a picture pixel: the 2 x 2 output pixels it becomes) instead of R'G'B' for a separate resample.
 private let neuralSource = """
-    #include <metal_stdlib>
-    using namespace metal;
-
     // gw x gh: the network's grid (the padded picture over f); f: pixels packed per side.
     // kr, kb: the picture's matrix. chromaX, chromaY: a luma pixel's place to its chroma's in the chroma plane (the siting).
     // right, lower: the share of a block's chroma from its right and lower pixels (where the chroma sample sits in the block).
@@ -469,13 +478,11 @@ private let neuralSource = """
     }
 
     // `finish` and the processor's last pass in one, when the output is exactly twice the picture (1080p -> 2160p): straight to P010,
-    // PQ through the picture's Auto HDR table (`hdr`) or the picture's own SDR Y'CbCr (as `scale_sdr`). Saves writing and reading the
-    // doubled luma. Lifted, each output pixel's own R'G'B' goes through the table: the network's picture is 4:4:4, and taking its chroma
+    // PQ through Auto HDR (`hdr`) or the picture's own SDR Y'CbCr (as `scale_sdr`). Saves writing and reading the
+    // doubled luma. Lifted, each output pixel's own R'G'B' goes through it: the network's picture is 4:4:4, and taking its chroma
     // by blocks before the table (as `scale_lift` must, reading planes) would give each pixel's HDR luma a neighbour's colour.
-    constexpr sampler lutSampler(coord::normalized, filter::linear, address::clamp_to_edge);
-
     kernel void finish_out(texture2d<half, access::read> base [[texture(0)]], texture2d<float, access::write> outY [[texture(1)]],
-                           texture2d<float, access::write> outC [[texture(2)]], texture3d<float> lut [[texture(3)]],
+                           texture2d<float, access::write> outC [[texture(2)]], LIFT_TEXTURES,
                            device const half* res [[buffer(0)]], constant Params& p [[buffer(1)]], uint2 g [[thread_position_in_grid]]) {
         if (g.x >= p.inW || g.y >= p.inH) return;
         float3 rgbs[4];
@@ -489,7 +496,8 @@ private let neuralSource = """
         }
         float2 sum = 0;
         for (uint n = 0; n < 4; n++) {
-            float3 e = lut.sample(lutSampler, rgbs[n] * (64.0 / 65.0) + 0.5 / 65.0).rgb;
+            float2 uv = (float2(g * 2 + uint2(n & 1, n >> 1)) + 0.5) / (2.0 * float2(p.inW, p.inH));
+            float3 e = LIFTED(rgbs[n], uv);
             float yp = dot(e, float3(0.2627, 0.6780, 0.0593));
             sum += share(n, p) * float2((e.b - yp) / 1.8814, (e.r - yp) / 1.4746);
             outY.write(float4((yp * 876.0 + 64.0) * 64.0 / 65535.0), g * 2 + uint2(n & 1, n >> 1));

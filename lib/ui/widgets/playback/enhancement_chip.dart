@@ -41,11 +41,7 @@ String? withDeviceUpscale(
   String? streamUrl,
   String? deviceUpscale,
 ) {
-  if (label == null ||
-      deviceUpscale == null ||
-      deviceUpscale == lambentDeviceNotNeeded) {
-    return label;
-  }
+  if (label == null || !lambentDeviceWorks(deviceUpscale)) return label;
   if (!LambentEnhancement.clientSteps(streamUrl)) return label;
   return '$label · $deviceUpscale';
 }

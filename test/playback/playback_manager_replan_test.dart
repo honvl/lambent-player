@@ -340,6 +340,24 @@ void main() {
     }
   });
 
+  test('a stream the television refused in HDR is asked for again, once',
+      () async {
+    await manager.playItems(<dynamic>[
+      <String, dynamic>{'Id': 'movie', 'Type': 'Movie'},
+    ]);
+    final opened = backend.payloads.length;
+    backend.errors
+      ..add(<String, dynamic>{
+        'event': 'playerError',
+        'recoverable': true,
+        'kind': 'hdr_refused',
+      })
+      ..add(<String, dynamic>{'event': 'error', 'message': 'refused'});
+    await pumpEventQueue(times: 10);
+    expect(backend.payloads, hasLength(opened + 1));
+    expect(backend.playing, isTrue);
+  });
+
   test('a track change moves the session instead of ending it', () async {
     await start();
     await manager.changeAudioTrack(3);

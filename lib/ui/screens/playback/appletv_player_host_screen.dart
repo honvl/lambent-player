@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 import 'package:playback_core/playback_core.dart';
@@ -21,6 +22,7 @@ import '../../../data/utils/episode_cast_utils.dart';
 import '../../../data/utils/server_trickplay.dart';
 import '../../../data/utils/trickplay_headers.dart';
 import '../../../data/models/trickplay_info.dart';
+import '../../../data/services/lambent_enhance_service.dart';
 import '../../../data/services/log_service.dart';
 import '../../../data/services/media_segment_service.dart';
 import '../../../data/services/media_server_client_factory.dart';
@@ -28,6 +30,7 @@ import '../../../data/repositories/item_mutation_repository.dart';
 import '../../../auth/repositories/user_repository.dart';
 import '../../../playback/cinema_skip_controller.dart';
 import '../../../playback/apple_player_ui.dart';
+import '../../../playback/lambent_device_upscale.dart';
 import '../../../playback/native_apple_player_backend.dart';
 import '../../../playback/appletv_subtitles.dart';
 import '../../../playback/subtitle_cue_loader.dart';
@@ -48,8 +51,9 @@ import '../../../util/subtitle_appearance_schedule.dart';
 import '../../../util/episode_playability.dart';
 import '../../../util/overview_text.dart';
 import '../../../util/platform_detection.dart';
-import '../../widgets/playback/enhancement_chip.dart';
+import '../../widgets/playback/apple_enhancement_panel.dart';
 import '../../../util/lambent_brand.dart';
+import '../../../util/lambent_screen.dart';
 import 'appletv_playback_prompt_controller.dart';
 import 'episode_browser.dart';
 import 'osd_buttons.dart';
@@ -188,6 +192,8 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
     }
     _exitSub = _backend?.userExitStream.listen((_) => _handleExit());
     _actionSub = _backend?.uiActionStream.listen(_handleUiAction);
+    lambentDeviceUpscale.addListener(_onDeviceWorkChanged);
+    lambentDeviceHdrNetwork.addListener(_onDeviceWorkChanged);
     final manager = _manager;
     if (manager != null) {
       _bringupState = manager.bringupState;
@@ -1801,57 +1807,126 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
     _pushMetadata();
   }
 
-  /// The 4K HDR chip and its sheet: what the stream is and how Lambent
-  /// Server enhances it (lambent_enhancement.dart). Null for a stream that is
-  /// neither enhanced nor turned to the original from the chip.
+  /// The enhancement chip and its panel: which machine works on the picture,
+  /// and the settings Lambent Server enhances the stream with
+  /// (lambent_enhancement.dart). Null for a stream that is neither enhanced nor
+  /// turned to the original from the panel.
   Map<String, dynamic>? _lambentMetadata() {
     final url = _manager?.currentResolution?.streamUrl;
     final enhanced = LambentEnhancement.isEnhancedUrl(url);
     if (!enhanced && !LambentEnhancement.enhancementOff) return null;
-    final current = enhanced
-        ? LambentEnhancement.fromUrl(url!)
-        : LambentEnhancement.none;
+    final current = _shownEnhancement(url);
+    final work = lambentDeviceUpscale.value;
     return {
-      'label': enhanced ? (lambentEnhancementLabel(url) ?? 'Enhanced') : 'Original',
+      'label': applePlayerEnhancementLabel(
+        url,
+        deviceWork: work,
+        deviceName: PlatformDetection.isAppleTV ? 'Apple TV' : 'This device',
+      ),
       'enhanced': enhanced,
+      'compareOnly': LambentEnhancement.compareOnly,
+      'status': ?LambentEnhanceService.instance.current?.licence?.headline,
+      'deviceWork': ?applePlayerDeviceRow(
+        url,
+        deviceWork: work,
+        network: lambentDeviceHdrNetwork.value,
+      ),
       'quality': ?current.quality,
       'hdr': ?current.hdr,
-      'dolbyVision': ?current.dolbyVision,
+      if (LambentScreen.sdrOnly) 'hdrUnavailable': LambentScreen.sdrReason,
+      // Left out on a television without it: the picture is HDR10 there
+      // whatever this says.
+      if (LambentScreen.takesDolbyVision != false)
+        'dolbyVision': ?current.dolbyVision,
       'deepenBlacks': ?current.deepenBlacks,
       'compare': current.compare ?? false,
+      'hdrStrength': ?current.hdrStrength,
+      'saturation': ?current.saturation,
+      'contrast': ?current.contrast,
+      'peakNits': ?current.peakNits,
     };
   }
 
-  /// A change from the chip's sheet, applied as the Android panel does: only
-  /// what changed is pinned, then the stream reopens where it is.
+  /// The settings the viewer has now: the stream's, with the live changes made
+  /// since it opened over them.
+  LambentEnhancement _shownEnhancement(String? url) =>
+      LambentEnhancement.isEnhancedUrl(url)
+      ? LambentEnhancement.fromUrl(LambentEnhancement.applyOverrides(url!))
+      : LambentEnhancement.none;
+
+  /// A change from the native panel, applied as the Android panel does
+  /// (video_player_screen.dart, `_showEnhancementPanel`): only what changed is
+  /// pinned. A picture control (`live`) changes the running stream; anything
+  /// else reopens it where it is.
   void _applyLambent(Map<String, dynamic> action) {
     final manager = _manager;
     if (manager == null) return;
-    final url = manager.currentResolution?.streamUrl;
-    final current = LambentEnhancement.isEnhancedUrl(url)
-        ? LambentEnhancement.fromUrl(url!)
-        : LambentEnhancement.none;
+    final current = _shownEnhancement(manager.currentResolution?.streamUrl);
     if (action['enhancement'] is bool) {
       LambentEnhancement.enhancementOff = !(action['enhancement'] as bool);
     } else if (action['reset'] == true) {
       LambentEnhancement.overrides = LambentEnhancement.none;
-    } else {
-      final hdr = action['hdr'] as bool?;
-      final chosen = current.copyWith(
-        quality: (action['quality'] as num?)?.toInt(),
-        hdr: hdr,
-        // Dolby Vision rides on HDR, and comes on with it.
-        dolbyVision: hdr == false
-            ? false
-            : (action['dolbyVision'] as bool? ?? (hdr == true && current.hdr != true ? true : null)),
-        deepenBlacks: action['deepenBlacks'] as bool?,
-        compare: action['compare'] as bool?,
-      );
+      _keepHdrStrength(UserPreferences.lambentHdrStrength.defaultValue);
+    } else if (action['showNow'] != true) {
+      final chosen = enhancementFromPanel(current, action);
       LambentEnhancement.overrides = LambentEnhancement.overrides.merge(
         chosen.changesFrom(current),
       );
+      if (action['live'] == true) {
+        final strength = chosen.hdrStrength;
+        if (strength != null && strength != current.hdrStrength) {
+          _keepHdrStrength(strength);
+        }
+        _lookSend?.cancel();
+        // One press of several: the PC starts its next segments again for each
+        // change it gets, so it gets the last of them.
+        _lookSend = Timer(const Duration(milliseconds: 600), () {
+          unawaited(_sendLook());
+        });
+        return;
+      }
     }
-    unawaited(manager.reopenAtCurrentPosition());
+    _reopenForLambent();
+  }
+
+  Timer? _lookSend;
+
+  /// The one picture control a viewer sets once and keeps.
+  void _keepHdrStrength(int value) {
+    if (!GetIt.instance.isRegistered<UserPreferences>()) return;
+    GetIt.instance<UserPreferences>().set(
+      UserPreferences.lambentHdrStrength,
+      value,
+    );
+  }
+
+  void _reopenForLambent() {
+    _lookSend?.cancel();
+    final manager = _manager;
+    if (manager == null) return;
+    unawaited(
+      manager.reopenAtCurrentPosition().whenComplete(() {
+        if (mounted) _pushMetadata();
+      }),
+    );
+  }
+
+  Future<void> _sendLook() async {
+    final url = _manager?.currentResolution?.streamUrl;
+    final uri = url == null ? null : LambentEnhancement.lookUri(url);
+    if (uri == null) return;
+    var sent = false;
+    try {
+      final reply = await http.post(uri).timeout(const Duration(seconds: 5));
+      sent = reply.statusCode == 200;
+    } catch (_) {}
+    // A server from before this, or a stream that has just changed: the new
+    // stream takes the values from its address.
+    if (!sent && mounted) _reopenForLambent();
+  }
+
+  void _onDeviceWorkChanged() {
+    if (mounted) _pushMetadata();
   }
 
   void _handleUiAction(Map<String, dynamic> action) {
@@ -2046,6 +2121,9 @@ class _AppleTvPlayerHostScreenState extends State<AppleTvPlayerHostScreen> {
     _bringupSub?.cancel();
     _reconnectingSub?.cancel();
     _actionSub?.cancel();
+    _lookSend?.cancel();
+    lambentDeviceUpscale.removeListener(_onDeviceWorkChanged);
+    lambentDeviceHdrNetwork.removeListener(_onDeviceWorkChanged);
     _screensaverPlayingSub?.cancel();
     _positionSub?.cancel();
     _prompts?.dispose();

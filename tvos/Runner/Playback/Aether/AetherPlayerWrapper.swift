@@ -68,10 +68,15 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
     /// What runs on this device right now (`LambentClientUpscale.label`: "Auto HDR", "AI upscale", "Auto HDR · Shader upscale"), nil
     /// when nothing does.
     var onLambentUpscale: ((String?) -> Void)?
+    #if os(tvOS) || os(iOS)
+        /// The Auto HDR network behind that ("Salutu", "16 tables"), "" when nothing is lifted here.
+        var lambentHDRNetwork: String { lambentLiftStarted ? hdrLift?.network ?? "" : "" }
+        private var lambentLiftStarted = false
+    #endif
 
     #if os(iOS)
         /// The plan's client steps for the stream playing (`play`), so they come back after PiP.
-        private var lambentUpscalePlan: (lines: Int?, lift: Bool, compare: Bool, free: Bool)?
+        private var lambentUpscalePlan: (lines: Int?, lift: Bool, compare: Bool, free: Bool, blacks: Bool)?
 
         /// PiP shows AVPlayer's own picture, which the upscale hides: the upscale stops while PiP is on.
         func setLambentUpscaleSuspended(_ suspended: Bool) {
@@ -80,9 +85,25 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
                 return
             }
             guard let plan = lambentUpscalePlan, ownsEngine, let engine = Self.sharedEngine() else { return }
-            _ = hdrLift?.start(engine: engine, in: playerView, planHeight: plan.lines, lift: plan.lift, compare: plan.compare, free: plan.free)
+            _ = hdrLift?.start(
+                engine: engine, in: playerView, planHeight: plan.lines, lift: plan.lift, compare: plan.compare, free: plan.free,
+                deepenBlacks: plan.blacks)
         }
     #endif
+
+    /// Tells how many seconds the player already holds past the playhead, on the main queue. Read from the player's own item: the engine
+    /// names no buffer for a remote HLS stream (`bufferProgress` stays 0). Off the main thread, as the engine reads it, since the
+    /// item may be slow to answer.
+    func secondsBuffered(_ answer: @escaping (TimeInterval) -> Void) {
+        guard ownsEngine, let item = Self.sharedEngine()?.currentAVPlayerItem else { return answer(0) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let now = item.currentTime().seconds
+            let ahead = item.loadedTimeRanges.map(\.timeRangeValue)
+                .first { $0.start.seconds <= now + 0.5 && $0.end.seconds > now }
+                .map { $0.end.seconds - now } ?? 0
+            DispatchQueue.main.async { answer(ahead) }
+        }
+    }
 
     // MARK: - Engine
 
@@ -117,7 +138,12 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         /// The picture's work on the device: the plan's upscale and HDR lift, else the free RAVU-lite (Playback/Lambent/LambentHDRLift.swift).
         private lazy var hdrLift: LambentHDRLift? = {
             let lift = LambentHDRLift()
-            lift?.onUpscale = { [weak self] label in self?.onLambentUpscale?(label) }
+            lift?.onUpscale = { [weak self] label in
+                #if os(tvOS) || os(iOS)
+                    self?.lambentLiftStarted = label != nil
+                #endif
+                self?.onLambentUpscale?(label)
+            }
             return lift
         }()
     #endif
@@ -165,6 +191,8 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
     private var didEmitAudioDrop = false
     private var lastPhase: PlaybackPhase = .idle
     private var sawPlaybackThisLoad = false
+    /// The address the current load opened.
+    private var mediaURL: URL?
     private var lastClockAdvanceAt = CACurrentMediaTime()
     private var stallCheckTimer: Timer?
 
@@ -609,6 +637,18 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
 
+        #if os(tvOS)
+            // The engine publishes the format just before the rate; both are
+            // in by the time this runs.
+            engine.$sourceVideoFormat
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak engine] _ in
+                    guard let self, let engine else { return }
+                    self.requestTVMode(engine)
+                }
+                .store(in: &cancellables)
+        #endif
+
         engine.$videoRoute.combineLatest(engine.$isSessionReady)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateNativePrimaryBridge() }
@@ -683,9 +723,13 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
             state = .error
             if !didEmitLoadError {
                 let info = Self.sharedEngine()?.errorInfo
-                let kind = Self.classifySessionError(
-                    engineKind: info?.kind.rawValue, underlyingDomain: info?.underlyingDomain,
+                let kind = Self.refusedHDR(
+                    url: mediaURL, domain: info?.underlyingDomain, code: info?.underlyingCode,
                     afterPlayback: sawPlaybackThisLoad)
+                    ? "hdr_refused"
+                    : Self.classifySessionError(
+                        engineKind: info?.kind.rawValue, underlyingDomain: info?.underlyingDomain,
+                        afterPlayback: sawPlaybackThisLoad)
                 emitError(kind: kind, recoverable: true, message: message)
             }
         }
@@ -1040,6 +1084,8 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         /// The steps a licensed player gives itself where there is no Lambent Server's plan (ENTITLEMENTS.md section 8.3).
         var lambentLines: Int?
         var lambentLift = false
+        /// The film's rate as the server names it, for a stream whose own the engine cannot read (the PC's HLS).
+        var videoFrameRate: Double?
         var cadenceSlowdown = false
         var cadenceTip: CadenceTip?
         /// A picture already enhanced elsewhere (Lambent's "See the difference" sample, whose left half is the original): no plan
@@ -1206,6 +1252,15 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
                 Self.engineOwner = self
             }
         #endif
+        mediaURL = url
+        #if os(tvOS)
+            // What the television's output is before this title, for a report of
+            // a refused or washed-out picture. Never more than a hint: the
+            // headroom also reads 1 for a while after an HDR title.
+            NSLog("[LambentHDR] output before the load: match content %@, headroom %.2f, Dolby Vision %@",
+                displayCriteriaMatchingEnabled() ? "on" : "off", UIScreen.main.currentEDRHeadroom,
+                AetherEngine.displayCapabilities.supportsDolbyVision ? "yes" : "no")
+        #endif
         endNativePrimaryBridge(restoreNative: false)
         nativePrimaryBridgeFailure = nil
         #if os(tvOS) || os(iOS) || os(macOS)
@@ -1275,7 +1330,22 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         #else
             let preserveASS = false
         #endif
-        let options = LoadOptions(
+        #if os(tvOS)
+            let dolbyVision = !audioOnly && LambentClientUpscale.declaresDolbyVision(url)
+                && displayCriteriaMatchingEnabled()
+                && LambentTVMode.takesDolbyVision
+            // An SDR title lifted here (the server gives `chdr=1` to no other): the television goes straight to the lift's mode. The
+            // engine would ask for SDR first, and so switch it twice.
+            let liftsSDR = !dolbyVision && !audioOnly && !sourceConfiguration.noClientEnhancement
+                && displayCriteriaMatchingEnabled() && LambentClientUpscale.planLift(url) && hdrLift?.canLift == true
+            // The engine compares its next request with its own last one, so
+            // it has to find this one gone.
+            if !dolbyVision, !liftsSDR { LambentTVMode.release(Self.keyWindow()) }
+            tvModeOwner = dolbyVision ? .dolbyVisionStream : liftsSDR ? .lift : .engine
+        #else
+            let dolbyVision = false, liftsSDR = false
+        #endif
+        var options = LoadOptions(
             httpHeaders: sourceConfiguration.headers,
             dolbyVisionHandling: sourceConfiguration.dolbyVisionBaseLayerOnly
                 ? .baseLayerOnly : .automatic,
@@ -1294,6 +1364,9 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
             externalSubtitles: sourceConfiguration.externalSubtitles,
             autoplay: sourceConfiguration.autoPlay
         )
+        // For the PC's Dolby Vision the engine would ask for HDR10: it goes by
+        // the sample entry, which is hvc1 for profile 8.1.
+        if dolbyVision || liftsSDR { options.displayCriteriaOwner = .host }
 
         // Nothing else bounds the open. A load wedged on the network keeps
         // the wrapper at opening, which the state poll reports as buffering
@@ -1344,14 +1417,23 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
                 let lines = LambentClientUpscale.planHeight(url) ?? sourceConfiguration.lambentLines
                 let lift = LambentClientUpscale.planLift(url) || sourceConfiguration.lambentLift
                 let free = lines == nil && !lift && LambentClientUpscale.freeUpscale(url)
-                if !audioOnly, !sourceConfiguration.noClientEnhancement, lines != nil || lift || free {
+                if dolbyVision {
+                    // Taking its pictures out of AVPlayer would lose the
+                    // metadata, so nothing is done to them here.
+                    if lines != nil { onLambentUpscale?(LambentClientUpscale.notNeeded) }
+                } else if !audioOnly, !sourceConfiguration.noClientEnhancement, lines != nil || lift || free {
                     let compare = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
                         .contains { $0.name == "cmp" && $0.value == "1" } ?? false
+                    let blacks = LambentClientUpscale.planDeepenBlacks(url)
                     #if os(iOS)
-                        lambentUpscalePlan = (lines, lift, compare, free)
+                        lambentUpscalePlan = (lines, lift, compare, free, blacks)
                     #endif
                     if !engine.pictureInPictureActive {
-                        _ = hdrLift?.start(engine: engine, in: playerView, planHeight: lines, lift: lift, compare: compare, free: free)
+                        let started = hdrLift?.start(
+                            engine: engine, in: playerView, planHeight: lines, lift: lift, compare: compare, free: free,
+                            deepenBlacks: blacks) ?? false
+                        // The free upscale was never promised, so only a planned step says it can't run.
+                        if !started, !free { onLambentUpscale?(LambentClientUpscale.unavailable) }
                     }
                 }
             #endif
@@ -1437,6 +1519,22 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         return "unsupported_container"
     }
 
+    /// AVPlayer refused the PC's HDR stream before it showed anything, for the
+    /// television's output: an Apple TV set to an SDR format with Match Dynamic
+    /// Range off. Flutter then asks the PC for SDR (LambentScreen.hdrRefused).
+    /// Only a stream asked for in HDR, so that the SDR one can't come back here.
+    nonisolated static func refusedHDR(
+        url: URL?, domain: String?, code: Int?, afterPlayback: Bool
+    ) -> Bool {
+        guard !afterPlayback, domain == AVFoundationErrorDomain, let code, let url,
+            url.path.contains("/v1/enhanced/"),
+            [AVError.Code.noCompatibleAlternatesForExternalDisplay.rawValue, AVError.Code.incompatibleAsset.rawValue]
+                .contains(code)
+        else { return false }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .last { $0.name == "hdr" }?.value == "1"
+    }
+
     private func emitError(kind: String, recoverable: Bool, message: String) {
         guard ownsEngine else { return }
         onPlayerError?([
@@ -1494,6 +1592,9 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
         #else
             Self.sharedEngine()?.stop(resetDisplayCriteria: true)
         #endif
+        #if os(tvOS)
+            releaseTVMode()
+        #endif
         resetStallTracking()
         state = .stopped
         subtitleOverlay.clear()
@@ -1519,6 +1620,9 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
             }
         #else
             engine.stop(resetDisplayCriteria: true)
+        #endif
+        #if os(tvOS)
+            releaseTVMode()
         #endif
         cancellables.removeAll()
         externalPlaybackSubscription = nil
@@ -2571,6 +2675,42 @@ final class AetherPlayerWrapper: NSObject, ObservableObject {
             return false
         #endif
     }
+
+    #if os(tvOS)
+        /// Who asks the television for its mode for the open title.
+        private enum TVModeOwner {
+            case engine
+            /// The PC's Dolby Vision, declared in its master, on a television that takes it (LambentClientUpscale.declaresDolbyVision).
+            case dolbyVisionStream
+            /// An SDR title lifted here (`chdr=1`).
+            case lift
+        }
+        private var tvModeOwner = TVModeOwner.engine
+
+        /// Asks the television for the open title's mode, once the engine has said what the picture is.
+        private func requestTVMode(_ engine: AetherEngine) {
+            guard tvModeOwner != .engine, let window = Self.keyWindow() else { return }
+            let format = engine.sourceVideoFormat
+            // The engine also publishes SDR, with no rate, as it closes a title.
+            if format == .sdr, tvModeOwner == .dolbyVisionStream || engine.sourceVideoFrameRate == nil { return }
+            let range: LambentClientUpscale.TVRange
+            switch (tvModeOwner, format) {
+            case (.dolbyVisionStream, _): range = .dolbyVision
+            case (_, .sdr): range = LambentClientUpscale.liftRange(takesDolbyVision: LambentTVMode.takesDolbyVision)
+            // The title was not the SDR it was called: its own mode, as the engine would ask.
+            case (_, .dolbyVision): range = LambentTVMode.takesDolbyVision ? .dolbyVision : .hdr10
+            case (_, .hlg): range = .hlg
+            default: range = .hdr10
+            }
+            // A guess of 24 for a 23.976 film would switch the television again when the title is reopened to be lifted here.
+            LambentTVMode.ask(range, rate: engine.sourceVideoFrameRate ?? sourceConfiguration.videoFrameRate ?? 24, in: window)
+        }
+
+        private func releaseTVMode() {
+            tvModeOwner = .engine
+            LambentTVMode.release(Self.keyWindow())
+        }
+    #endif
 
     private func panelIsInHDRMode() -> Bool {
         #if canImport(UIKit)

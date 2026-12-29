@@ -22,6 +22,8 @@
 
 /* Begin PBXBuildFile section */
 		D238C7D5F7818BFC4CD1D7EB /* LambentAutoHDR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F12C3242AC9B360739D90E8 /* LambentAutoHDR.swift */; };
+		B1006CFABEA7C4408A22776B /* LambentSpatialHDR.swift in Sources */ = {isa = PBXBuildFile; fileRef = C737ECFCE7DF1E1E41C35298 /* LambentSpatialHDR.swift */; };
+		B65F64B6BBC645258C1E7042 /* LambentDeepenBlacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6B8D4FC9DB84FEFB2A563EA /* LambentDeepenBlacks.swift */; };
 		54A17C9F390E80C18E60C39F /* LambentPrescaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41EC419E213E931F7A7241A5 /* LambentPrescaler.swift */; };
 		27DDB3F45710FB36EABC4285 /* LambentNeuralScaler.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30E02B92855E372463D6036 /* LambentNeuralScaler.swift */; };
 		3B65BC65F7D5D80722EE24C5 /* LambentLiftProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E2B46F0E6B5C2765F5FA3F2 /* LambentLiftProcessor.swift */; };
@@ -88,6 +90,8 @@
 
 /* Begin PBXFileReference section */
 		5F12C3242AC9B360739D90E8 /* LambentAutoHDR.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentAutoHDR.swift; path = ../../../tvos/Runner/Playback/Lambent/LambentAutoHDR.swift; sourceTree = "<group>"; };
+		C737ECFCE7DF1E1E41C35298 /* LambentSpatialHDR.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentSpatialHDR.swift; path = ../../../tvos/Runner/Playback/Lambent/LambentSpatialHDR.swift; sourceTree = "<group>"; };
+		C6B8D4FC9DB84FEFB2A563EA /* LambentDeepenBlacks.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentDeepenBlacks.swift; path = ../../../tvos/Runner/Playback/Lambent/LambentDeepenBlacks.swift; sourceTree = "<group>"; };
 		41EC419E213E931F7A7241A5 /* LambentPrescaler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentPrescaler.swift; path = ../../../tvos/Runner/Playback/Lambent/LambentPrescaler.swift; sourceTree = "<group>"; };
 		D30E02B92855E372463D6036 /* LambentNeuralScaler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentNeuralScaler.swift; path = ../../../tvos/Runner/Playback/Lambent/LambentNeuralScaler.swift; sourceTree = "<group>"; };
 		3E2B46F0E6B5C2765F5FA3F2 /* LambentLiftProcessor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LambentLiftProcessor.swift; path = ../../../tvos/Runner/Playback/Lambent/LambentLiftProcessor.swift; sourceTree = "<group>"; };
@@ -258,6 +262,8 @@
 				66D508874A22AB77D25AF7E0 /* MacosAetherVideoPlatformView.swift */,
 				3C7FAD2039BD3D141A17F53F /* AetherPlayerWrapper.swift */,
 				5F12C3242AC9B360739D90E8 /* LambentAutoHDR.swift */,
+				C737ECFCE7DF1E1E41C35298 /* LambentSpatialHDR.swift */,
+				C6B8D4FC9DB84FEFB2A563EA /* LambentDeepenBlacks.swift */,
 				41EC419E213E931F7A7241A5 /* LambentPrescaler.swift */,
 				D30E02B92855E372463D6036 /* LambentNeuralScaler.swift */,
 				3E2B46F0E6B5C2765F5FA3F2 /* LambentLiftProcessor.swift */,
@@ -537,6 +543,8 @@
 				671644C63A7634853A2706E9 /* MacosAetherVideoPlatformView.swift in Sources */,
 				6C864DCF0EB7873D0D9E562A /* AetherPlayerWrapper.swift in Sources */,
 				D238C7D5F7818BFC4CD1D7EB /* LambentAutoHDR.swift in Sources */,
+				B1006CFABEA7C4408A22776B /* LambentSpatialHDR.swift in Sources */,
+				B65F64B6BBC645258C1E7042 /* LambentDeepenBlacks.swift in Sources */,
 				54A17C9F390E80C18E60C39F /* LambentPrescaler.swift in Sources */,
 				27DDB3F45710FB36EABC4285 /* LambentNeuralScaler.swift in Sources */,
 				3B65BC65F7D5D80722EE24C5 /* LambentLiftProcessor.swift in Sources */,

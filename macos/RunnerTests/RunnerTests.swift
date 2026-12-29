@@ -231,6 +231,20 @@ final class SessionErrorClassificationTests: XCTestCase {
         XCTAssertEqual(kind("nativeItemFailed", domain: "AVFoundationErrorDomain"), "unsupported_container")
     }
 
+    func testOnlyAnHDRStreamFromThePCTheTelevisionRefusesIsReopenedInSDR() {
+        func refused(_ url: String, _ domain: String = AVFoundationErrorDomain, _ code: Int = -11868, played: Bool = false) -> Bool {
+            AetherPlayerWrapper.refusedHDR(url: URL(string: url), domain: domain, code: code, afterPlayback: played)
+        }
+        let hdr = "http://pc/v1/enhanced/plex-1/master.m3u8?tv=1&hdr=1&dv=1"
+        XCTAssertTrue(refused(hdr))
+        XCTAssertTrue(refused(hdr, AVFoundationErrorDomain, -11848))
+        XCTAssertFalse(refused(hdr, AVFoundationErrorDomain, -11800))
+        XCTAssertFalse(refused(hdr, NSURLErrorDomain))
+        XCTAssertFalse(refused(hdr, played: true))
+        XCTAssertFalse(refused(hdr.replacingOccurrences(of: "hdr=1", with: "hdr=0")), "the SDR stream can't come back here")
+        XCTAssertFalse(refused("http://pc/Videos/1/stream?hdr=1"))
+    }
+
     func testARefusedSourceStillTranscodes() {
         XCTAssertEqual(kind("sourceRefused"), "unsupported_container")
     }

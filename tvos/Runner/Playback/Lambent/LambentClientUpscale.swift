@@ -55,12 +55,39 @@ enum LambentClientUpscale {
     static let liftKey = "chdr"
 
     /// The plan gives this device the HDR lift for the stream at `url` (`chdr=1`).
-    static func planLift(_ url: URL?) -> Bool {
+    static func planLift(_ url: URL?) -> Bool { asks(url, liftKey) }
+
+    /// The query member that carries Deepen blacks for this device. Flutter writes it onto a direct play beside `cup` and `chdr`; an
+    /// enhanced stream's own `blacks=1` is the PC's work.
+    static let deepenBlacksKey = "cblk"
+
+    /// The plan gives this device Deepen blacks for the stream at `url` (`cblk=1`).
+    static func planDeepenBlacks(_ url: URL?) -> Bool { asks(url, deepenBlacksKey) }
+
+    private static func asks(_ url: URL?, _ key: String) -> Bool {
         guard let url, carriesSteps(url),
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         else { return false }
-        return items.last(where: { $0.name.lowercased() == liftKey })?.value?.trimmingCharacters(in: .whitespaces) == "1"
+        return items.last(where: { $0.name.lowercased() == key })?.value?.trimmingCharacters(in: .whitespaces) == "1"
     }
+
+    /// The stream at `url` is the PC's Dolby Vision (profile 8.1) and its master says so (`dvhls=1`, a Lambent Server that names it), so
+    /// AVPlayer turns Dolby Vision on when the television is in it. `hdr` and `dv` are the player's own switches, `dvhls` the
+    /// server's word.
+    static func declaresDolbyVision(_ url: URL?) -> Bool {
+        guard let url, url.path.contains("/v1/enhanced/"),
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        else { return false }
+        return ["dvhls", "hdr", "dv"].allSatisfy { key in items.last(where: { $0.name == key })?.value == "1" }
+    }
+
+    /// The output mode asked of a television (LambentTVMode).
+    enum TVRange: Equatable { case dolbyVision, hdr10, hlg }
+
+    /// The mode for a picture lifted to HDR10 here: Dolby Vision on a television that takes it, though the picture carries no Dolby
+    /// Vision metadata. tvOS puts any picture into the mode it sends, so a television whose menus are in Dolby Vision stays there, with
+    /// the picture settings the PC's stream is watched with, instead of switching to HDR10 and its own settings.
+    static func liftRange(takesDolbyVision: Bool) -> TVRange { takesDolbyVision ? .dolbyVision : .hdr10 }
 
     /// The least EDR headroom (the screen's brightest white over SDR white) the iPad lifts for: an 11-inch iPad Pro's LCD has 2, the
     /// mini-LED and OLED iPad Pros more; an iPad with less shows HDR10 squeezed back into SDR, so the lift would only cost power.
@@ -119,6 +146,10 @@ enum LambentClientUpscale {
     /// out. Flutter's `lambentDeviceNotNeeded` is the same text.
     static let notNeeded = "Not needed"
 
+    /// What it says when the plan asked but the player gives no pictures to work on (a video its own decoder plays, not AVPlayer).
+    /// Flutter's `lambentDeviceUnavailable` is the same text.
+    static let unavailable = "Not available for this video"
+
     /// What the player's chip and panel call the work on this device: "Auto HDR", "AI upscale", "Auto HDR · Shader upscale"; nil
     /// for none.
     static func label(hdr: Bool, scaler: LambentLiftProcessor.Scaler?) -> String? {
@@ -148,7 +179,7 @@ enum LambentClientUpscale {
     /// screen. A TV's own HDR mode decides there.
     @MainActor
     static func capabilities() -> [String: Bool] {
-        guard let device = MTLCreateSystemDefaultDevice() else { return ["ai": false, "shader": false, "hdr": false] }
+        guard let device = MTLCreateSystemDefaultDevice(), LambentLiftProcessor.supported(device) else { return ["ai": false, "shader": false, "hdr": false] }
         let steps = ladder(supports: { device.supportsFamily($0) }, neuralModels: { LambentNeuralScaler.available(student: $0) })
         #if os(tvOS)
             let headroom = liftHeadroom

@@ -74,6 +74,7 @@ class _LambentEnhancementScreen extends StatelessWidget {
                         icon: Icons.hdr_on,
                         labelOf: choiceLabel,
                       ),
+                      if (LambentScreen.takesDolbyVision != false)
                       EnumPreferenceTile<LambentServerChoice>(
                         preference: UserPreferences.lambentDolbyVision,
                         title: 'Dolby Vision',

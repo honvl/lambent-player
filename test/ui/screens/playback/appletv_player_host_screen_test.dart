@@ -27,6 +27,15 @@ class _SegmentClient extends Fake implements MediaServerClient {
   ServerType get serverType => ServerType.jellyfin;
 
   @override
+  String get baseUrl => 'http://jellyfin.test';
+
+  @override
+  String? get accessToken => null;
+
+  @override
+  String? get userId => null;
+
+  @override
   ItemsApi get itemsApi => items;
 
   @override
@@ -184,6 +193,134 @@ void main() {
     expect(queue.currentIndex, 2);
     await send({'event': 'seek', 'positionMs': 13000, 'isForwardSkip': true});
     verify(() => manager.seekTo(const Duration(seconds: 13))).called(1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets("the enhancement panel's options reach the stream", (
+    tester,
+  ) async {
+    const url =
+        'http://pc.test/v1/enhanced/plex-1/master.m3u8?q=4&hdr=1&dv=1&blacks=1'
+        '&str=100&sat=100&con=100&peak=1000&maxh=2160';
+    SharedPreferences.setMockInitialValues({});
+    final store = PreferenceStore();
+    await store.init();
+    final prefs = UserPreferences(store);
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+    final backend = NativeApplePlayerBackend(prefs);
+    addTearDown(backend.dispose);
+    GetIt.instance.registerSingleton<NativeApplePlayerBackend>(backend);
+    GetIt.instance.registerSingleton<MediaServerClient>(_SegmentClient());
+    addTearDown(() {
+      LambentEnhancement.overrides = LambentEnhancement.none;
+      LambentEnhancement.enhancementOff = false;
+    });
+    when(() => manager.isOfflinePlayback).thenReturn(false);
+    when(() => manager.isTranscodeForced).thenReturn(false);
+    when(() => manager.playbackDeferredToExternalPlayer).thenReturn(false);
+    when(() => manager.currentResolution).thenReturn(
+      const StreamResolutionResult(
+        streamUrl: url,
+        mediaSourceId: '1',
+        playMethod: StreamPlayMethod.transcode,
+      ),
+    );
+    var reopened = 0;
+    when(() => manager.reopenAtCurrentPosition()).thenAnswer((_) async {
+      reopened++;
+    });
+
+    Map<dynamic, dynamic>? lambent;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_control, (call) async {
+      if (call.method == 'setUiMetadata') {
+        lambent = (call.arguments as Map)['lambent'] as Map?;
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(_events, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_control, null);
+      messenger.setMockMethodCallHandler(_events, null);
+    });
+    queue.setQueue([
+      {'Id': 'movie', 'RunTimeTicks': 900000000},
+    ]);
+    await tester.pumpWidget(
+      const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: [Locale('en')],
+        home: AppleTvPlayerHostScreen(),
+      ),
+    );
+    await tester.pump();
+
+    Future<void> send(Map<String, Object> data) async {
+      await messenger.handlePlatformMessage(
+        _events.name,
+        const StandardMethodCodec().encodeSuccessEnvelope(data),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    Future<void> press(Map<String, Object> change) =>
+        send({'event': 'setLambent', ...change});
+
+    expect(lambent?['enhanced'], isTrue);
+    expect(lambent?['label'], startsWith('PC · 4K'));
+    expect(lambent?['peakNits'], 1000);
+
+    await press({'compare': true});
+    expect(reopened, 1);
+    expect(LambentEnhancement.overrides, const LambentEnhancement(compare: true));
+    expect(lambent?['compare'], isTrue);
+
+    await press({'quality': 2, 'peakNits': 1200});
+    expect(reopened, 2);
+    expect(
+      LambentEnhancement.overrides,
+      const LambentEnhancement(compare: true, quality: 2, peakNits: 1200),
+    );
+
+    // A picture control shows at once and is sent without a reopen of its own.
+    await press({'live': true, 'hdrStrength': 80});
+    expect(reopened, 2);
+    expect(LambentEnhancement.overrides.hdrStrength, 80);
+    expect(prefs.get(UserPreferences.lambentHdrStrength), 80);
+    await press({'showNow': true});
+    expect(reopened, 3);
+
+    await press({'reset': true});
+    expect(reopened, 4);
+    expect(LambentEnhancement.overrides, LambentEnhancement.none);
+    expect(prefs.get(UserPreferences.lambentHdrStrength), 100);
+
+    // Off: the file itself, and the chip says what the Apple TV makes of it.
+    when(() => manager.currentResolution).thenReturn(
+      const StreamResolutionResult(
+        streamUrl: 'http://pc.test/Videos/1/stream?static=true&cup=2160&chdr=1',
+        mediaSourceId: '1',
+        playMethod: StreamPlayMethod.directPlay,
+      ),
+    );
+    await press({'enhancement': false});
+    expect(reopened, 5);
+    expect(LambentEnhancement.enhancementOff, isTrue);
+    expect(lambent?['enhanced'], isFalse);
+    expect(lambent?['deviceWork'], 'Starting');
+    await send({
+      'event': 'lambentUpscale',
+      'label': 'Auto HDR · AI upscale',
+      'network': 'Salutu',
+    });
+    expect(lambent?['label'], endsWith('· Auto HDR · AI upscale'));
+    expect(lambent?['deviceWork'], 'Auto HDR (Salutu) · AI upscale');
+
+    await press({'enhancement': true});
+    expect(reopened, 6);
+    expect(LambentEnhancement.enhancementOff, isFalse);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpWidget(const SizedBox());
   });

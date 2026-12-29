@@ -34,6 +34,35 @@ void main() {
       expect(LambentEnhancement.clientSteps(url), isFalse);
     });
 
+    test('Deepen blacks goes with a step, never alone', () {
+      String url({int? upscale, bool lift = false}) =>
+          LambentEnhancement.withDeviceSteps(
+            direct,
+            upscale: upscale,
+            lift: lift,
+            deepenBlacks: true,
+          );
+      expect(
+        url(upscale: 2160, lift: true),
+        '$direct&cup=2160&chdr=1&cblk=1',
+      );
+      expect(url(), direct);
+    });
+
+    test('Deepen blacks: the player, then this screen, then on', () {
+      addTearDown(() {
+        LambentEnhancement.overrides = LambentEnhancement.none;
+        LambentEnhancement.screenDefaults = () => const {};
+      });
+      expect(LambentEnhancement.deviceDeepensBlacks, isTrue);
+      LambentEnhancement.screenDefaults = () => {'DeepenBlacks': false};
+      expect(LambentEnhancement.deviceDeepensBlacks, isFalse);
+      LambentEnhancement.overrides = const LambentEnhancement(
+        deepenBlacks: true,
+      );
+      expect(LambentEnhancement.deviceDeepensBlacks, isTrue);
+    });
+
     test('other URLs do not carry steps', () {
       const download = 'http://pc:47800/Items/abc/Download?cup=2160&chdr=1';
       expect(LambentEnhancement.clientSteps(download), isFalse);

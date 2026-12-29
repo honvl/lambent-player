@@ -103,6 +103,7 @@ final class PlayerHost: UIView {
             // LIFT_FP16 in the environment: the fp16 models for everything after this.
             LambentNeuralScaler.preferInt8 = ProcessInfo.processInfo.environment["LIFT_FP16"] == nil
         }
+        if let mode = ProcessInfo.processInfo.environment["LIFT_SALUTU"] { return salutu(mode) }
         if ProcessInfo.processInfo.environment["LIFT_COMPARE"] != nil { return compare() }
         if ProcessInfo.processInfo.environment["LIFT_IPAD"] != nil { return iPad(ravu: ravu, fsr: fsr) }
         if ProcessInfo.processInfo.environment["LIFT_PLAN"] != nil {
@@ -164,6 +165,30 @@ final class PlayerHost: UIView {
         next()
     }
 
+    /// LIFT_SALUTU: Auto HDR's better network in the player's own processor, with the low AI upscaler, 1080p to 4K: a picture's time beside
+    /// the sixteen tables', then played at 24 and 30 fps ("play": only that); "long": five minutes at 30 fps instead.
+    private func salutu(_ mode: String) {
+        let long = mode == "long"
+        let started = CACurrentMediaTime()
+        let loaded = MTLCreateSystemDefaultDevice().flatMap { LambentSpatialHDR.loadNow($0) } != nil
+        BenchLog.summary(String(format: "salutu %@ in %.0f ms", loaded ? "loaded" : "did not load", (CACurrentMediaTime() - started) * 1000))
+        summarizeRuns = true
+        if long {
+            runs = [("sdr1080p30", "salutu long", nil)]
+        } else {
+            if mode != "play" {
+                for spatial in [true, false] {
+                    allowSpatial = spatial
+                    capacity([.neural(fast: false)])
+                }
+                allowSpatial = true
+            }
+            runs = [("sdr1080p24", "player's own ladder", nil), ("sdr1080p30", "player's own ladder", nil)]
+        }
+        next()
+    }
+    private var allowSpatial = true
+
     private let summaryLabel = UILabel()
     private var summaryLines: [String] = []
 
@@ -185,7 +210,8 @@ final class PlayerHost: UIView {
             ServerBench.run()
             DispatchQueue.main.async {
                 guard let self else { return }
-                BenchLog.summary("The player's own processor, 1080p to 4K with Auto HDR (16 tables):")
+                if let device = MTLCreateSystemDefaultDevice() { _ = LambentSpatialHDR.loadNow(device) }
+                BenchLog.summary("The player's own processor, 1080p to 4K with Auto HDR:")
                 self.summarizeRuns = true
                 self.capacity([.neural(fast: false), .neural(fast: true)])
                 for clip in ["sdr1080p24", "sdr1080p30", "sdr1080p60"] {
@@ -405,6 +431,7 @@ final class PlayerHost: UIView {
             p.reset()
             p.force(sc)
             p.sourceBitrate = bitrate
+            p.allowSpatial = allowSpatial
             p.outputSize = (3840, 2160)
             for i in 0..<48 { _ = p.process(pictures[i % pictures.count], deadline: .infinity) }
             _ = p.takeReport()
@@ -413,8 +440,8 @@ final class PlayerHost: UIView {
             let wall = (CACurrentMediaTime() - start) * 1000 / 240
             var r = p.takeReport()
             if sc.isNeural {
-                capacityLine(String(format: "capacity %@ one after the other: %.2f ms a picture (%.0f fps), GPU %.2f ms, Neural Engine %.2f ms",
-                             r.scaler, wall, 1000 / wall, r.meanMs, r.engineMs))
+                capacityLine(String(format: "capacity %@ + %@ one after the other: %.2f ms a picture (%.0f fps), GPU %.2f ms, Neural Engine %.2f ms",
+                             r.scaler, r.lift, wall, 1000 / wall, r.meanMs, r.engineMs))
                 // Pipelined, as the player runs it: pack N + 2, network N + 1 and finish N at once.
                 p.pipelined = true
                 let pk = DispatchQueue(label: "cap.pack")
@@ -436,8 +463,8 @@ final class PlayerHost: UIView {
                 group.wait()
                 let piped = (CACurrentMediaTime() - t0) * 1000 / 240
                 r = p.takeReport()
-                capacityLine(String(format: "capacity %@ pipelined: %.2f ms a picture (%.0f fps), GPU %.2f ms, Neural Engine %.2f ms, pack wall %.2f ms, thermal %d",
-                             r.scaler, piped, 1000 / piped, r.meanMs, r.engineMs, r.packWallMs, ProcessInfo.processInfo.thermalState.rawValue))
+                capacityLine(String(format: "capacity %@ + %@ pipelined: %.2f ms a picture (%.0f fps), GPU %.2f ms, Neural Engine %.2f ms, pack wall %.2f ms, thermal %d",
+                             r.scaler, r.lift, piped, 1000 / piped, r.meanMs, r.engineMs, r.packWallMs, ProcessInfo.processInfo.thermalState.rawValue))
                 // Experiments (LIFT_EXP): the network's stage with no GPU stage beside it, and the GPU stage with SDR output.
                 if ProcessInfo.processInfo.environment["LIFT_EXP"] != nil {
                     for variant in ["no GPU stage", "SDR out"] {
@@ -647,11 +674,11 @@ final class PlayerHost: UIView {
                 if let self, self.summarizeRuns {
                     self.runReports += 1
                     if self.runReports > 1 { self.runShown += shownCount; self.runSecs += secs }
-                    self.runScaler = r.scaler
+                    self.runScaler = "\(r.scaler) + \(r.lift)"
                 }
                 if label.contains("HDR lift") { print(String(format: "BENCH %@: current EDR headroom %.2f", label, edr)) }
-                print(String(format: "BENCH %@: %@ gpu_ms mean %.2f p95 %.2f ane_ms %.2f late %d shown %.1f fps (%@) thermal %d", label, r.format,
-                             r.meanMs, r.p95Ms, r.engineMs, r.late, Double(shownCount) / secs, r.scaler, ProcessInfo.processInfo.thermalState.rawValue))
+                print(String(format: "BENCH %@: %@ gpu_ms mean %.2f p95 %.2f ane_ms %.2f late %d shown %.1f fps (%@ + %@) thermal %d  %@", label, r.format,
+                             r.meanMs, r.p95Ms, r.engineMs, r.late, Double(shownCount) / secs, r.scaler, r.lift, ProcessInfo.processInfo.thermalState.rawValue, r.stages))
             }
         }
         let length: Double = label.hasSuffix("long") ? 300 : (ProcessInfo.processInfo.environment["LIFT_QUICK"] != nil) ? 15 : 12
