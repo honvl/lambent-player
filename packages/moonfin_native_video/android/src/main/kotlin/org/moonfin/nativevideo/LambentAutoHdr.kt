@@ -183,6 +183,11 @@ internal class LambentAutoHdrRenderer private constructor(
             window = made
             windowFor = surface
             EGL14.eglMakeCurrent(dpy, window, window, ctx)
+            // The context was first made current with no surface, and then the window's framebuffer starts with nothing to draw into
+            // (GL_NONE). A Shield puts that right by itself only if framebuffer 0 is bound here; with another one bound, every picture
+            // was silently dropped and the film played black (2026-12-29).
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glDrawBuffers(1, intArrayOf(GLES30.GL_BACK), 0)
             // BT.2020 primaries, D65, 1000 nits: what Lambent's own HDR10 streams carry (the bank's peak).
             val primaries = floatArrayOf(0.708f, 0.292f, 0.170f, 0.797f, 0.131f, 0.046f, 0.3127f, 0.3290f)
             for (i in 0 until 8) EGL14.eglSurfaceAttrib(dpy, window, EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT + i, Math.round(primaries[i] * SCALE))

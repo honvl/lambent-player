@@ -91,6 +91,7 @@ internal class LambentDeepenBlacks {
             GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, pixels.size, null, GLES30.GL_STREAM_READ)
         }
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
     /**
